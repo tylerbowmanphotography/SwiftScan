@@ -399,6 +399,25 @@ function isAdminEmail(email) {
   return list.includes(email.toLowerCase());
 }
 
+// server/scanCount.ts
+function positivePrice(value) {
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0;
+}
+function countsAsBillableScan(body) {
+  if (!body || typeof body !== "object") return false;
+  const b = body;
+  if (b.success !== true || b.found === false) return false;
+  const data = b.data;
+  if (!data || typeof data !== "object") return false;
+  const row = data;
+  const name = typeof row.productName === "string" ? row.productName.trim() : "";
+  if (name.length < 2) return false;
+  if ([row.msrp, row.goodPrice, row.greatDealPrice].some(positivePrice)) return true;
+  if (Array.isArray(row.priceComparison) && row.priceComparison.some((p) => positivePrice(p?.price))) return true;
+  return false;
+}
+
 // server/monetization.ts
 function getAffiliateConfig() {
   const prefix = (name) => {
@@ -434,6 +453,27 @@ var isStripeEnabled = () => {
   const c = stripeConfig();
   return !!(c.secretKey && c.priceId);
 };
+var proPriceCache = null;
+async function lookupProPrice() {
+  if (!isStripeEnabled()) return null;
+  if (proPriceCache && Date.now() - proPriceCache.at < 10 * 6e4) return proPriceCache.value;
+  try {
+    const stripe = await getStripe();
+    const price = await stripe.prices.retrieve(stripeConfig().priceId);
+    const cents2 = typeof price?.unit_amount === "number" ? price.unit_amount : Number(price?.unit_amount_decimal);
+    const amount = Number.isFinite(cents2) && cents2 > 0 ? Math.round(cents2) / 100 : null;
+    const value = amount ? {
+      amount,
+      currency: String(price.currency || "usd"),
+      interval: price.recurring?.interval ? String(price.recurring.interval) : null
+    } : null;
+    proPriceCache = { at: Date.now(), value };
+    return value;
+  } catch (err) {
+    console.warn("Pro price lookup failed:", err?.message || err);
+    return proPriceCache?.value ?? null;
+  }
+}
 var isProSalesOpen = () => isStripeEnabled() && clean2(process.env.PRO_SALES).toLowerCase() === "on";
 var isAppleIapOpen = () => clean2(process.env.APPLE_IAP).toLowerCase() !== "off" && isAuthEnabled();
 var accountsEnabled = () => isAuthEnabled();
@@ -679,9 +719,9 @@ async function scanQuota(req, res, next) {
   res.json = (body) => {
     if (done) return originalJson(body);
     done = true;
-    const ok = body && typeof body === "object" && res.statusCode === 200 && body.success === true;
-    if (ok) recordScanStat(req);
-    const counts = ok && !before.isPro;
+    const billable = res.statusCode === 200 && countsAsBillableScan(body);
+    if (billable) recordScanStat(req);
+    const counts = billable && !before.isPro;
     if (counts) {
       recordScan(req, res, before).then((usage) => originalJson({ ...body, usage })).catch(() => originalJson({ ...body, usage: beforeUsage }));
       return res;
@@ -729,6 +769,7 @@ function registerMonetizationRoutes(app2) {
     const detail = await getUsageDetail(req, res);
     recordOpen(req);
     const { email, source: _s, ...usage } = detail;
+    const proPrice = await lookupProPrice();
     res.json({
       affiliate: {
         amazonTag: a.amazonTag || null,
@@ -738,7 +779,8 @@ function registerMonetizationRoutes(app2) {
         bestBuyLinkPrefix: a.bestBuyLinkPrefix || null
       },
       // comingSoon stays false: with sales off the apps show no upgrade offer at all.
-      paid: { enabled: isProSalesOpen(), comingSoon: false },
+      // price is the live Stripe amount when the lookup works, otherwise null.
+      paid: { enabled: isProSalesOpen(), comingSoon: false, price: proPrice },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
       user: email ? { email, isPro: usage.isPro, ...isAdminEmail(email) ? { isAdmin: true } : {} } : null,
@@ -1731,6 +1773,117 @@ function cleanRating(raw, allowed, redirects = /* @__PURE__ */ new Map()) {
   return { rating: Math.round(rating * 10) / 10, reviewCount: count, source, sourceUrl: url };
 }
 
+// src/utils/prices.ts
+var MAX_PRICE = 1e5;
+function readPrice(value) {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_PRICE) return null;
+  return Math.round(n * 100) / 100;
+}
+function orderPriceTiers(msrp, good, great) {
+  const slots = [];
+  if (msrp != null) slots.push("msrp");
+  if (good != null) slots.push("goodPrice");
+  if (great != null) slots.push("greatDealPrice");
+  const values = [msrp, good, great].filter((n) => n != null).sort((a, b) => b - a);
+  const out = { msrp: null, goodPrice: null, greatDealPrice: null };
+  slots.forEach((key, i) => {
+    out[key] = values[i];
+  });
+  return out;
+}
+
+// server/normalizeScan.ts
+var RATINGS = ["STEAL", "GOOD_DEAL", "FAIR", "OVERPRICED"];
+function retailerSearchLinks(name) {
+  const q = encodeURIComponent(name);
+  return [
+    { retailer: "Amazon", inStock: true, url: `https://www.amazon.com/s?k=${q}` },
+    { retailer: "Walmart", inStock: true, url: `https://www.walmart.com/search?q=${q}` },
+    { retailer: "Target", inStock: true, url: `https://www.target.com/s?searchTerm=${q}` }
+  ];
+}
+function cleanComparison(raw, name) {
+  const rows = Array.isArray(raw) ? raw : [];
+  const cleaned = rows.map((p) => {
+    const retailer = String(p?.retailer || "").trim();
+    if (!retailer) return null;
+    const price = readPrice(p?.price);
+    return {
+      retailer,
+      ...price != null ? { price } : {},
+      inStock: p?.inStock !== false,
+      ...p?.dealTag ? { dealTag: String(p.dealTag) } : {},
+      url: p?.url ? String(p.url) : `https://www.google.com/search?q=${encodeURIComponent(name + " " + retailer)}`
+    };
+  }).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : retailerSearchLinks(name);
+}
+function cleanHistory(raw) {
+  if (!raw || typeof raw !== "object") return void 0;
+  const row = raw;
+  const lowestEver = readPrice(row.lowestEver);
+  const averagePrice = readPrice(row.averagePrice);
+  const highestPrice = readPrice(row.highestPrice);
+  if (lowestEver == null && averagePrice == null && highestPrice == null) return void 0;
+  const known = [lowestEver, averagePrice, highestPrice].filter((n) => n != null).sort((a, b) => a - b);
+  const range = {};
+  if (lowestEver != null) range.lowestEver = known[0];
+  if (highestPrice != null) range.highestPrice = known[known.length - 1];
+  if (averagePrice != null) range.averagePrice = averagePrice;
+  if (range.lowestEver != null && range.highestPrice != null && range.averagePrice != null) {
+    range.averagePrice = Math.min(range.highestPrice, Math.max(range.lowestEver, range.averagePrice));
+  }
+  return range;
+}
+function normalizeProductScanResult(raw, fallbackQuery, identification, groundTruth) {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("AI response was not a product object");
+  }
+  const name = String(groundTruth?.name || raw.productName || raw.name || fallbackQuery || "Scanned Product").trim();
+  const brand = String(groundTruth?.brand || raw.brand || "Unknown brand").trim();
+  const category = String(groundTruth?.category || raw.category || "General Retail").trim();
+  const tiers = orderPriceTiers(readPrice(raw.msrp), readPrice(raw.goodPrice), readPrice(raw.greatDealPrice));
+  const priceRating = RATINGS.includes(raw.priceRating) ? raw.priceRating : void 0;
+  const pros = Array.isArray(raw.pros) ? raw.pros.map((p) => String(p)).filter(Boolean) : [];
+  const cons = Array.isArray(raw.cons) ? raw.cons.map((c) => String(c)).filter(Boolean) : [];
+  const keySpecs = Array.isArray(raw.keySpecs) && raw.keySpecs.length > 0 ? raw.keySpecs.map((s) => ({ label: String(s.label || "Specification"), value: String(s.value || "Standard") })) : [
+    { label: "Category", value: category },
+    { label: "Brand", value: brand }
+  ];
+  let confidence;
+  if (identification.method === "photo") {
+    const c = typeof raw.confidence === "number" && !isNaN(raw.confidence) ? raw.confidence : 0.5;
+    confidence = Math.min(0.7, Math.max(0.1, c > 1 ? c / 100 : c));
+  }
+  const finalIdentification = { ...identification };
+  if (groundTruth?.imageUrl) finalIdentification.imageUrl = groundTruth.imageUrl;
+  const history = cleanHistory(raw.historicalPriceRange);
+  return {
+    productName: name,
+    brand,
+    category,
+    ...confidence != null ? { confidence } : {},
+    identification: finalIdentification,
+    pricesAreEstimates: true,
+    summary: String(raw.summary || `${name} (${brand}) in ${category}.`),
+    geminiDescription: String(raw.geminiDescription || raw.summary || `${name} (${brand}).`),
+    ...tiers.msrp != null ? { msrp: tiers.msrp } : {},
+    ...tiers.goodPrice != null ? { goodPrice: tiers.goodPrice } : {},
+    ...tiers.greatDealPrice != null ? { greatDealPrice: tiers.greatDealPrice } : {},
+    ...priceRating ? { priceRating } : {},
+    priceAdvice: String(raw.priceAdvice || "Prices are shown only when we have an estimate. Check the retailer links for current prices."),
+    pros,
+    cons,
+    keySpecs,
+    topReviews: [],
+    priceComparison: cleanComparison(raw.priceComparison, name),
+    ...history ? { historicalPriceRange: history } : {},
+    verdict: String(raw.verdict || "Verify the product and the current price at the retailer before buying.")
+  };
+}
+
 // server/ai.ts
 var DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
 var ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
@@ -2118,6 +2271,9 @@ function resolveGeminiKey() {
   }
   return { key: void 0, source: void 0 };
 }
+function scrubSecrets(message) {
+  return String(message || "").replace(/\b(?:GEMINI_API_KEY|GOOGLE_API_KEY|GoogleAIStudio|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|STRIPE_PRICE_ID|AUTH_SECRET|CRON_SECRET|RESEND_API_KEY)\b/g, "").replace(/\(\s*\)/g, "").replace(/\s{2,}/g, " ").trim();
+}
 function getGeminiClient() {
   const apiKey = resolveGeminiKey().key;
   if (!apiKey) {
@@ -2274,9 +2430,10 @@ async function rememberBarcode(code, product, source = MEMORY_SOURCE) {
 }
 var PRICE_HISTORY_MAX = 60;
 var priceHistoryKey = (productKey) => `phist:v1:${productKey}`;
+var cents = (n) => Math.round(n * 100) / 100;
 async function recordPriceHistory(productKey, r) {
   const store = getStore();
-  const good = Number(r.goodPrice) || 0;
+  const good = cents(Number(r.goodPrice) || 0);
   if (!store || good <= 0) return null;
   try {
     const key = priceHistoryKey(productKey);
@@ -2284,12 +2441,18 @@ async function recordPriceHistory(productKey, r) {
     const last = points[points.length - 1];
     const now = Date.now();
     if (!last || now - last.t > 12 * 36e5 && (last.good !== good || now - last.t > 7 * 864e5)) {
-      points.push({ t: now, good, great: Number(r.greatDealPrice) || 0, msrp: Number(r.msrp) || 0 });
+      points.push({ t: now, good, great: cents(Number(r.greatDealPrice) || 0), msrp: cents(Number(r.msrp) || 0) });
       await store.set(key, points.slice(-PRICE_HISTORY_MAX), { ex: 400 * 86400 });
     }
     if (points.length < 2) return { checks: points.length };
-    const goods = points.map((p) => p.good);
-    return { checks: points.length, since: points[0].t, low: Math.min(...goods), high: Math.max(...goods) };
+    const goods = points.map((p) => cents(p.good));
+    return {
+      checks: points.length,
+      since: points[0].t,
+      low: Math.min(...goods),
+      high: Math.max(...goods),
+      points: points.map((p) => ({ t: p.t, price: cents(p.good) }))
+    };
   } catch (err) {
     console.warn("Price history failed:", err?.message || err);
     return null;
@@ -2351,73 +2514,6 @@ If you cannot find this exact number, reply {"found": false}.`;
     console.warn(`Web barcode lookup failed for ${code}:`, err?.message || err);
     return null;
   }
-}
-function normalizeProductScanResult(raw, fallbackQuery, identification, groundTruth) {
-  if (!raw || typeof raw !== "object") {
-    throw new Error("AI response was not a product object");
-  }
-  const name = String(groundTruth?.name || raw.productName || raw.name || fallbackQuery || "Scanned Product").trim();
-  const brand = String(groundTruth?.brand || raw.brand || "Unknown brand").trim();
-  const category = String(groundTruth?.category || raw.category || "General Retail").trim();
-  const msrp = typeof raw.msrp === "number" && !isNaN(raw.msrp) ? raw.msrp : parseFloat(raw.msrp) || 29.99;
-  const goodPrice = typeof raw.goodPrice === "number" && !isNaN(raw.goodPrice) ? raw.goodPrice : parseFloat(raw.goodPrice) || msrp * 0.85;
-  const greatDealPrice = typeof raw.greatDealPrice === "number" && !isNaN(raw.greatDealPrice) ? raw.greatDealPrice : parseFloat(raw.greatDealPrice) || msrp * 0.7;
-  const validRatings = ["STEAL", "GOOD_DEAL", "FAIR", "OVERPRICED"];
-  const priceRating = validRatings.includes(raw.priceRating) ? raw.priceRating : goodPrice < msrp * 0.8 ? "GOOD_DEAL" : "FAIR";
-  const pros = Array.isArray(raw.pros) ? raw.pros.map((p) => String(p)).filter(Boolean) : [];
-  const cons = Array.isArray(raw.cons) ? raw.cons.map((c) => String(c)).filter(Boolean) : [];
-  const keySpecs = Array.isArray(raw.keySpecs) && raw.keySpecs.length > 0 ? raw.keySpecs.map((s) => ({ label: String(s.label || "Specification"), value: String(s.value || "Standard") })) : [
-    { label: "Category", value: category },
-    { label: "Brand", value: brand }
-  ];
-  const priceComparison = Array.isArray(raw.priceComparison) && raw.priceComparison.length > 0 ? raw.priceComparison.map((p) => ({
-    retailer: String(p.retailer || "Online Retailer"),
-    price: typeof p.price === "number" && !isNaN(p.price) ? p.price : parseFloat(p.price) || goodPrice,
-    inStock: p.inStock !== false,
-    dealTag: p.dealTag ? String(p.dealTag) : void 0,
-    url: p.url ? String(p.url) : `https://www.google.com/search?q=${encodeURIComponent(name + " " + (p.retailer || "buy"))}`
-  })) : retailerSearchLinks(name, goodPrice, msrp);
-  const historicalPriceRange = raw.historicalPriceRange && typeof raw.historicalPriceRange === "object" ? {
-    lowestEver: typeof raw.historicalPriceRange.lowestEver === "number" ? raw.historicalPriceRange.lowestEver : greatDealPrice,
-    averagePrice: typeof raw.historicalPriceRange.averagePrice === "number" ? raw.historicalPriceRange.averagePrice : goodPrice,
-    highestPrice: typeof raw.historicalPriceRange.highestPrice === "number" ? raw.historicalPriceRange.highestPrice : msrp
-  } : { lowestEver: greatDealPrice, averagePrice: goodPrice, highestPrice: msrp };
-  let confidence;
-  if (identification.method === "photo") {
-    const c = typeof raw.confidence === "number" && !isNaN(raw.confidence) ? raw.confidence : 0.5;
-    confidence = Math.min(0.7, Math.max(0.1, c > 1 ? c / 100 : c));
-  }
-  const finalIdentification = { ...identification };
-  if (groundTruth?.imageUrl) finalIdentification.imageUrl = groundTruth.imageUrl;
-  return {
-    productName: name,
-    brand,
-    category,
-    confidence,
-    identification: finalIdentification,
-    pricesAreEstimates: true,
-    summary: String(raw.summary || `${name} (${brand}) in ${category}.`),
-    geminiDescription: String(raw.geminiDescription || raw.summary || `${name} (${brand}).`),
-    msrp: Number(msrp.toFixed(2)),
-    goodPrice: Number(goodPrice.toFixed(2)),
-    greatDealPrice: Number(greatDealPrice.toFixed(2)),
-    priceRating,
-    priceAdvice: String(raw.priceAdvice || "Prices shown are AI estimates. Check the retailer links for current prices."),
-    pros,
-    cons,
-    keySpecs,
-    topReviews: [],
-    priceComparison,
-    historicalPriceRange,
-    verdict: String(raw.verdict || "Price estimate only. Verify current prices at the retailer before buying.")
-  };
-}
-function retailerSearchLinks(name, goodPrice, msrp) {
-  return [
-    { retailer: "Amazon", price: goodPrice, inStock: true, dealTag: "Estimate", url: `https://www.amazon.com/s?k=${encodeURIComponent(name)}` },
-    { retailer: "Walmart", price: msrp, inStock: true, dealTag: "Estimate", url: `https://www.walmart.com/search?q=${encodeURIComponent(name)}` },
-    { retailer: "Target", price: msrp, inStock: true, dealTag: "Estimate", url: `https://www.target.com/s?searchTerm=${encodeURIComponent(name)}` }
-  ];
 }
 async function estimateCurrentPrice(productName, brand) {
   if (!resolveGeminiKey().key) throw new Error("No Gemini API key configured");
@@ -2501,23 +2597,23 @@ Return ONLY a valid JSON object (no markdown) with this exact structure:
   "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
   "confidence": 0.5,
   "summary": "2-3 sentence factual summary of what this item is and who it is for.",
-  "msrp": 29.99,
-  "goodPrice": 24.99,
-  "greatDealPrice": 19.99,
+  "msrp": null,
+  "goodPrice": null,
+  "greatDealPrice": null,
   "priceRating": "GOOD_DEAL",
   "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
   "pros": ["short pro"],
   "cons": ["short con"],
   "keySpecs": [{"label": "Size / Type", "value": "value"}],
   "priceComparison": [
-    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
+    {"retailer": "Retailer Name", "price": null, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
   ],
-  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
+  "historicalPriceRange": {"lowestEver": null, "averagePrice": null, "highestPrice": null},
   "verdict": "One-line buying verdict.",
   "geminiDescription": "A few sentences of factual detail about the product."
 }
 
-Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+Rules: prices are USD numbers and are estimates. If you do not know a real price, set that field to null. Never use a placeholder such as 29.99. Only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
 }
 app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   const startedAt = Date.now();
@@ -2611,7 +2707,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   if (!resolveGeminiKey().key) {
     return res.status(503).json({
       success: false,
-      error: "The scanning service is not configured: no Gemini API key is set on the server (GEMINI_API_KEY)."
+      error: "Scanning is temporarily unavailable. Please try again later."
     });
   }
   try {
@@ -2668,9 +2764,10 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       }
     }
     const known = groundTruth ? ` The barcode matched "${groundTruth.name}" (${groundTruth.source}), but` : "";
+    const detail = scrubSecrets(aiError) || "the price service is unavailable";
     return res.status(502).json({
       success: false,
-      error: groundTruth ? `${known.trim()} price analysis is unavailable right now (${aiError || "AI service unavailable"}). Please try again.` : `Could not analyze this item right now (${aiError || "AI service unavailable"}). Please try again, or search by product name.`
+      error: groundTruth ? `${known.trim()} price analysis is unavailable right now (${detail}). Please try again.` : `Could not analyze this item right now (${detail}). Please try again, or search by product name.`
     });
   } catch (error) {
     console.warn("Scan endpoint general error:", error?.message || error);
@@ -2683,7 +2780,7 @@ app.post(["/api/ask", "/api/ask/"], async (req, res) => {
     return res.status(400).json({ success: false, error: "Missing product information or question." });
   }
   try {
-    const promptText = `You are PriceLens AI, an expert, objective product advisor and buyer assistant.
+    const promptText = `You are SwiftScan, an expert, objective product advisor and buyer assistant.
 The user is asking a specific question about the following product:
 - Product: ${productName} (${brand})
 - Category: ${category}
@@ -2700,13 +2797,14 @@ Provide a direct, accurate, and structured answer to the user's question. Includ
       ],
       claude: () => callAnthropic(promptText, claudeSignal())
     });
-    return res.json({ success: true, answer: answerText || "No response generated." });
+    const answer = typeof answerText === "string" ? answerText.trim() : "";
+    if (!answer) {
+      return res.status(502).json({ success: false, error: "Couldn't get an answer right now. Please try again." });
+    }
+    return res.json({ success: true, answer });
   } catch (error) {
     console.error("Ask API error:", error?.message || error);
-    return res.json({
-      success: true,
-      answer: `Based on standard specifications for ${productName} (${brand}), it generally delivers reliable performance in the ${category} category. For detailed specifics on "${question}", we recommend checking the official manufacturer specifications sheet or user manual.`
-    });
+    return res.status(502).json({ success: false, error: "Couldn't get an answer right now. Please try again." });
   }
 });
 var COUPON_CACHE_SECONDS = 86400;

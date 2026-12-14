@@ -13,7 +13,7 @@ const TONE: Record<BuyVerdict, string> = {
 
 /** "Buy now or wait?" from the price history SwiftScan has recorded for this product. */
 export function BuyTimingCard({ result }: { result: ProductScanResult }) {
-  const out = buyTiming({ good: result.goodPrice, checks: result.priceHistory?.checks || 0, low: result.priceHistory?.low, high: result.priceHistory?.high });
+  const out = buyTiming({ good: result.goodPrice || 0, checks: result.priceHistory?.checks || 0, low: result.priceHistory?.low, high: result.priceHistory?.high });
   if (!out) return null;
   return (
     <div className={`rounded-3xl border p-5 text-xs leading-snug ${TONE[out.verdict]}`} role="status" aria-label="Buy now or wait">

@@ -22,6 +22,7 @@ import {
   type CouponResult,
 } from "./server/coupons";
 import { buildRatingPrompt, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
+import { normalizeProductScanResult } from "./server/normalizeScan";
 import {
   CLAUDE_RESERVE_MS,
   GeminiNotConfiguredError,
@@ -198,6 +199,14 @@ function resolveGeminiKey(): { key: string | undefined; source: string | undefin
     if (v) return { key: v, source: name };
   }
   return { key: undefined, source: undefined };
+}
+
+function scrubSecrets(message: string): string {
+  return String(message || "")
+    .replace(/\b(?:GEMINI_API_KEY|GOOGLE_API_KEY|GoogleAIStudio|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|STRIPE_PRICE_ID|AUTH_SECRET|CRON_SECRET|RESEND_API_KEY)\b/g, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function getGeminiClient() {
@@ -418,9 +427,11 @@ const PRICE_HISTORY_MAX = 60;
 type PricePoint = { t: number; good: number; great: number; msrp: number };
 const priceHistoryKey = (productKey: string) => `phist:v1:${productKey}`;
 
+const cents = (n: number) => Math.round(n * 100) / 100;
+
 async function recordPriceHistory(productKey: string, r: { goodPrice?: number; greatDealPrice?: number; msrp?: number }) {
   const store = getStore();
-  const good = Number(r.goodPrice) || 0;
+  const good = cents(Number(r.goodPrice) || 0);
   if (!store || good <= 0) return null;
   try {
     const key = priceHistoryKey(productKey);
@@ -428,13 +439,20 @@ async function recordPriceHistory(productKey: string, r: { goodPrice?: number; g
     const last = points[points.length - 1];
     const now = Date.now();
     // One point per 12 hours, and only when the price moved or a week has passed.
+    // Keep cents: $379.99 must not be stored as $380.
     if (!last || (now - last.t > 12 * 3600_000 && (last.good !== good || now - last.t > 7 * 86400_000))) {
-      points.push({ t: now, good, great: Number(r.greatDealPrice) || 0, msrp: Number(r.msrp) || 0 });
+      points.push({ t: now, good, great: cents(Number(r.greatDealPrice) || 0), msrp: cents(Number(r.msrp) || 0) });
       await store.set(key, points.slice(-PRICE_HISTORY_MAX), { ex: 400 * 86400 });
     }
     if (points.length < 2) return { checks: points.length };
-    const goods = points.map((p) => p.good);
-    return { checks: points.length, since: points[0].t, low: Math.min(...goods), high: Math.max(...goods) };
+    const goods = points.map((p) => cents(p.good));
+    return {
+      checks: points.length,
+      since: points[0].t,
+      low: Math.min(...goods),
+      high: Math.max(...goods),
+      points: points.map((p) => ({ t: p.t, price: cents(p.good) })),
+    };
   } catch (err: any) {
     console.warn("Price history failed:", err?.message || err);
     return null;
@@ -521,101 +539,8 @@ interface Identification {
   imageUrl?: string;
 }
 
-// Helper to normalize and ensure all product scan properties are valid types.
-// Ratings, review counts and review quotes are NOT invented: the app has no real
-// review data source, so those fields are only passed through if truly absent => omitted.
-function normalizeProductScanResult(
-  raw: any,
-  fallbackQuery: string,
-  identification: Identification,
-  groundTruth?: BarcodeProduct | null,
-): any {
-  if (!raw || typeof raw !== 'object') {
-    throw new Error("AI response was not a product object");
-  }
-
-  // A database hit is ground truth: the AI may never rename the identified product.
-  const name = String(groundTruth?.name || raw.productName || raw.name || fallbackQuery || "Scanned Product").trim();
-  const brand = String(groundTruth?.brand || raw.brand || "Unknown brand").trim();
-  const category = String(groundTruth?.category || raw.category || "General Retail").trim();
-
-  const msrp = typeof raw.msrp === 'number' && !isNaN(raw.msrp) ? raw.msrp : (parseFloat(raw.msrp) || 29.99);
-  const goodPrice = typeof raw.goodPrice === 'number' && !isNaN(raw.goodPrice) ? raw.goodPrice : (parseFloat(raw.goodPrice) || msrp * 0.85);
-  const greatDealPrice = typeof raw.greatDealPrice === 'number' && !isNaN(raw.greatDealPrice) ? raw.greatDealPrice : (parseFloat(raw.greatDealPrice) || msrp * 0.7);
-
-  const validRatings = ['STEAL', 'GOOD_DEAL', 'FAIR', 'OVERPRICED'];
-  const priceRating = validRatings.includes(raw.priceRating) ? raw.priceRating : (goodPrice < msrp * 0.8 ? 'GOOD_DEAL' : 'FAIR');
-
-  const pros = Array.isArray(raw.pros) ? raw.pros.map((p: any) => String(p)).filter(Boolean) : [];
-  const cons = Array.isArray(raw.cons) ? raw.cons.map((c: any) => String(c)).filter(Boolean) : [];
-
-  const keySpecs = Array.isArray(raw.keySpecs) && raw.keySpecs.length > 0
-    ? raw.keySpecs.map((s: any) => ({ label: String(s.label || "Specification"), value: String(s.value || "Standard") }))
-    : [
-        { label: "Category", value: category },
-        { label: "Brand", value: brand },
-      ];
-
-  const priceComparison = Array.isArray(raw.priceComparison) && raw.priceComparison.length > 0
-    ? raw.priceComparison.map((p: any) => ({
-        retailer: String(p.retailer || "Online Retailer"),
-        price: typeof p.price === 'number' && !isNaN(p.price) ? p.price : (parseFloat(p.price) || goodPrice),
-        inStock: p.inStock !== false,
-        dealTag: p.dealTag ? String(p.dealTag) : undefined,
-        url: p.url ? String(p.url) : `https://www.google.com/search?q=${encodeURIComponent(name + ' ' + (p.retailer || 'buy'))}`,
-      }))
-    : retailerSearchLinks(name, goodPrice, msrp);
-
-  const historicalPriceRange = raw.historicalPriceRange && typeof raw.historicalPriceRange === 'object'
-    ? {
-        lowestEver: typeof raw.historicalPriceRange.lowestEver === 'number' ? raw.historicalPriceRange.lowestEver : greatDealPrice,
-        averagePrice: typeof raw.historicalPriceRange.averagePrice === 'number' ? raw.historicalPriceRange.averagePrice : goodPrice,
-        highestPrice: typeof raw.historicalPriceRange.highestPrice === 'number' ? raw.historicalPriceRange.highestPrice : msrp,
-      }
-    : { lowestEver: greatDealPrice, averagePrice: goodPrice, highestPrice: msrp };
-
-  // Confidence is only meaningful for AI photo identification, and is capped there.
-  // Database matches are exact; search/correction are whatever the user typed.
-  let confidence: number | undefined;
-  if (identification.method === "photo") {
-    const c = typeof raw.confidence === 'number' && !isNaN(raw.confidence) ? raw.confidence : 0.5;
-    confidence = Math.min(0.7, Math.max(0.1, c > 1 ? c / 100 : c));
-  }
-
-  const finalIdentification: Identification = { ...identification };
-  if (groundTruth?.imageUrl) finalIdentification.imageUrl = groundTruth.imageUrl;
-
-  return {
-    productName: name,
-    brand,
-    category,
-    confidence,
-    identification: finalIdentification,
-    pricesAreEstimates: true,
-    summary: String(raw.summary || `${name} (${brand}) in ${category}.`),
-    geminiDescription: String(raw.geminiDescription || raw.summary || `${name} (${brand}).`),
-    msrp: Number(msrp.toFixed(2)),
-    goodPrice: Number(goodPrice.toFixed(2)),
-    greatDealPrice: Number(greatDealPrice.toFixed(2)),
-    priceRating,
-    priceAdvice: String(raw.priceAdvice || "Prices shown are AI estimates. Check the retailer links for current prices."),
-    pros,
-    cons,
-    keySpecs,
-    topReviews: [],
-    priceComparison,
-    historicalPriceRange,
-    verdict: String(raw.verdict || "Price estimate only. Verify current prices at the retailer before buying."),
-  };
-}
-
-function retailerSearchLinks(name: string, goodPrice: number, msrp: number) {
-  return [
-    { retailer: "Amazon", price: goodPrice, inStock: true, dealTag: "Estimate", url: `https://www.amazon.com/s?k=${encodeURIComponent(name)}` },
-    { retailer: "Walmart", price: msrp, inStock: true, dealTag: "Estimate", url: `https://www.walmart.com/search?q=${encodeURIComponent(name)}` },
-    { retailer: "Target", price: msrp, inStock: true, dealTag: "Estimate", url: `https://www.target.com/s?searchTerm=${encodeURIComponent(name)}` },
-  ];
-}
+// Product fields are normalized in server/normalizeScan.ts. Prices are never filled in
+// with a placeholder when the model omits them.
 
 // Price estimate used by the daily price-alert cron. Same Gemini (+ Google Search grounding) stack as
 // /api/scan. These are estimates, not live store prices, and alert emails say so.
@@ -714,23 +639,23 @@ Return ONLY a valid JSON object (no markdown) with this exact structure:
   "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
   "confidence": 0.5,
   "summary": "2-3 sentence factual summary of what this item is and who it is for.",
-  "msrp": 29.99,
-  "goodPrice": 24.99,
-  "greatDealPrice": 19.99,
+  "msrp": null,
+  "goodPrice": null,
+  "greatDealPrice": null,
   "priceRating": "GOOD_DEAL",
   "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
   "pros": ["short pro"],
   "cons": ["short con"],
   "keySpecs": [{"label": "Size / Type", "value": "value"}],
   "priceComparison": [
-    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
+    {"retailer": "Retailer Name", "price": null, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
   ],
-  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
+  "historicalPriceRange": {"lowestEver": null, "averagePrice": null, "highestPrice": null},
   "verdict": "One-line buying verdict.",
   "geminiDescription": "A few sentences of factual detail about the product."
 }
 
-Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+Rules: prices are USD numbers and are estimates. If you do not know a real price, set that field to null. Never use a placeholder such as 29.99. Only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
 }
 
 // Main Product Scan API endpoint
@@ -851,7 +776,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   if (!resolveGeminiKey().key) {
     return res.status(503).json({
       success: false,
-      error: "The scanning service is not configured: no Gemini API key is set on the server (GEMINI_API_KEY).",
+      error: "Scanning is temporarily unavailable. Please try again later.",
     });
   }
 
@@ -918,11 +843,12 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
     }
 
     const known = groundTruth ? ` The barcode matched "${groundTruth.name}" (${groundTruth.source}), but` : "";
+    const detail = scrubSecrets(aiError) || "the price service is unavailable";
     return res.status(502).json({
       success: false,
       error: groundTruth
-        ? `${known.trim()} price analysis is unavailable right now (${aiError || "AI service unavailable"}). Please try again.`
-        : `Could not analyze this item right now (${aiError || "AI service unavailable"}). Please try again, or search by product name.`,
+        ? `${known.trim()} price analysis is unavailable right now (${detail}). Please try again.`
+        : `Could not analyze this item right now (${detail}). Please try again, or search by product name.`,
     });
   } catch (error: any) {
     console.warn("Scan endpoint general error:", error?.message || error);
@@ -939,7 +865,7 @@ app.post(["/api/ask", "/api/ask/"], async (req, res) => {
   }
 
   try {
-    const promptText = `You are PriceLens AI, an expert, objective product advisor and buyer assistant.
+    const promptText = `You are SwiftScan, an expert, objective product advisor and buyer assistant.
 The user is asking a specific question about the following product:
 - Product: ${productName} (${brand})
 - Category: ${category}
@@ -957,15 +883,14 @@ Provide a direct, accurate, and structured answer to the user's question. Includ
       ],
       claude: () => callAnthropic(promptText, claudeSignal()),
     });
-
-    return res.json({ success: true, answer: answerText || "No response generated." });
+    const answer = typeof answerText === "string" ? answerText.trim() : "";
+    if (!answer) {
+      return res.status(502).json({ success: false, error: "Couldn't get an answer right now. Please try again." });
+    }
+    return res.json({ success: true, answer });
   } catch (error: any) {
     console.error("Ask API error:", error?.message || error);
-    // Provide a helpful fallback answer if quota/rate limits occur
-    return res.json({
-      success: true,
-      answer: `Based on standard specifications for ${productName} (${brand}), it generally delivers reliable performance in the ${category} category. For detailed specifics on "${question}", we recommend checking the official manufacturer specifications sheet or user manual.`
-    });
+    return res.status(502).json({ success: false, error: "Couldn't get an answer right now. Please try again." });
   }
 });
 

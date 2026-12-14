@@ -21,7 +21,7 @@ export interface BuyTimingResult {
 }
 
 export const MIN_CHECKS = 4;
-const money = (n: number) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
+const money = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
 
 export function buyTiming(input: BuyTimingInput): BuyTimingResult | null {
   const good = Number.isFinite(input.good) && input.good > 0 ? input.good : 0;

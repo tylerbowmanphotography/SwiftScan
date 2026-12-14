@@ -24,6 +24,7 @@ const realStripe = new Stripe("sk_test_dummy");
 const stripeCalls: { checkout: any[]; portal: any[]; canceled: string[] } = { checkout: [], portal: [], canceled: [] };
 mono.setStripeForTests({
   webhooks: realStripe.webhooks,
+  prices: { retrieve: async (id: string) => ({ id, unit_amount: 499, currency: "usd", recurring: { interval: "month" } }) },
   checkout: {
     sessions: {
       create: async (p: any) => (stripeCalls.checkout.push(p), { url: "https://checkout.stripe.test/c/1" }),
@@ -128,6 +129,8 @@ test("no database: config works, accounts off, checkout works without sign-in", 
   assert.equal(cfg.json.accounts.enabled, false);
   assert.equal(cfg.json.affiliate.amazonTag, "tester-20");
   assert.equal(cfg.json.usage.limit, 2);
+  assert.equal(cfg.json.paid.price.amount, 4.99);
+  assert.equal(cfg.json.paid.price.interval, "month");
   assert.equal((await c.post("/api/auth/request", { email: "a@b.co" })).status, 503);
   assert.equal((await c.put("/api/alerts", { productName: "x", targetPrice: 5 })).status, 503);
   const co = await c.post("/api/checkout");
@@ -184,7 +187,10 @@ test("sign-in: attempt lockout, rate limit, email failure", async () => {
 test("free scan quota is enforced server-side across cookie clearing, per user and device", async () => {
   const stub = express();
   stub.use(express.json());
-  stub.post("/scan", mono.scanQuota, (req, res) => res.json({ success: true }));
+  const hit = { success: true, found: true, data: { productName: "Widget", goodPrice: 9.99 } };
+  stub.post("/scan", mono.scanQuota, (req, res) => res.json(hit));
+  stub.post("/miss", mono.scanQuota, (req, res) => res.json({ success: true, found: false, barcode: "000" }));
+  stub.post("/bare", mono.scanQuota, (req, res) => res.json({ success: true, found: true, data: { productName: "No Price" } }));
   stub.post("/fail", mono.scanQuota, (req, res) => res.status(500).json({ success: false }));
   const srv = http.createServer(stub);
   await new Promise<void>((r) => srv.listen(0, r));
@@ -202,6 +208,8 @@ test("free scan quota is enforced server-side across cookie clearing, per user a
   let cookie = "";
   let r = await call("/scan", cookie); cookie = merge(cookie, r.setc);
   assert.equal(r.json.usage.used, 1);
+  assert.equal((await call("/miss", cookie)).json.usage.used, 1); // unknown barcode does not spend a scan
+  assert.equal((await call("/bare", cookie)).json.usage.used, 1); // a name with no price does not spend a scan
   assert.equal((await call("/fail", cookie)).json.usage.used, 1); // failures don't count
   r = await call("/scan", cookie); cookie = merge(cookie, r.setc);
   assert.equal(r.json.usage.remaining, 0);
@@ -492,7 +500,9 @@ test("pro sales off: no upgrade offered or sold, free limit still enforced", asy
   try {
     const c = new Client();
     const cfg = await c.get("/api/config");
-    assert.deepEqual(cfg.json.paid, { enabled: false, comingSoon: false });
+    assert.equal(cfg.json.paid.enabled, false);
+    assert.equal(cfg.json.paid.comingSoon, false);
+    assert.equal(cfg.json.paid.price.amount, 4.99);
     assert.equal(cfg.json.usage.limit, 2);
     const co = await c.post("/api/checkout");
     assert.equal(co.status, 503);
