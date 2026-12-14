@@ -38,4 +38,4 @@ On Vercel, set `ANTHROPIC_API_KEY` and, only if you want a different model, `ANT
 
 `ADMIN_COMPARE_TOKEN` is optional and should stay unset. When it is set, `POST /api/admin/compare-ai` with `Authorization: Bearer <token>` runs the same scan prompt through the Gemini model chain and through Claude at the same time, and returns both parsed results with latency, token counts, and an estimated list-price cost. It does not use the free-scan quota and does not write scan results to the database. Without the variable, or with a missing or wrong token, that path responds 404. The limit is 30 comparisons per hour per server instance.
 
-Other optional settings (Stripe including `STRIPE_PRICE_ID` / `STRIPE_ANNUAL_PRICE_ID`, sign-in, price alerts, affiliate tags) are listed in `.env.example`.
+Other optional settings (Stripe including `STRIPE_PRICE_ID` / `STRIPE_ANNUAL_PRICE_ID`, Apple IAP including `APPLE_PRO_PRODUCT_IDS`, sign-in, price alerts, affiliate tags) are listed in `.env.example`.

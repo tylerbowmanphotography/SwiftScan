@@ -28,9 +28,12 @@ interface IapState {
   /** Purchases are switched on (server config) and this is an iPhone. */
   available: boolean;
   product: ProductSubscription | null;
+  products: ProductSubscription[];
+  monthlyProduct: ProductSubscription | null;
+  annualProduct: ProductSubscription | null;
   loadingProduct: boolean;
   busy: boolean;
-  buy: () => Promise<void>;
+  buy: (sku?: string) => Promise<void>;
   restore: () => Promise<void>;
   manage: () => Promise<void>;
 }
@@ -38,6 +41,9 @@ interface IapState {
 const unavailable: IapState = {
   available: false,
   product: null,
+  products: [],
+  monthlyProduct: null,
+  annualProduct: null,
   loadingProduct: false,
   busy: false,
   buy: async () => {},
@@ -53,12 +59,14 @@ export const useIap = () => useContext(Ctx);
 export function IapProvider({ children }: { children: React.ReactNode }) {
   const { config } = useApp();
   const enabled = Platform.OS === 'ios' && !!config?.iap?.apple?.enabled && config?.accounts?.enabled !== false;
-  const productId = config?.iap?.apple?.productIds?.[0] || DEFAULT_PRO_PRODUCT_ID;
+  const rawIds = config?.iap?.apple?.productIds;
+  const productIdsKey = rawIds?.length ? rawIds.join(',') : DEFAULT_PRO_PRODUCT_ID;
+  const productIds = useMemo(() => productIdsKey.split(',').filter(Boolean), [productIdsKey]);
   if (!enabled) return <Ctx.Provider value={unavailable}>{children}</Ctx.Provider>;
-  return <IapEngine productId={productId}>{children}</IapEngine>;
+  return <IapEngine productIds={productIds}>{children}</IapEngine>;
 }
 
-function IapEngine({ productId, children }: { productId: string; children: React.ReactNode }) {
+function IapEngine({ productIds, children }: { productIds: string[]; children: React.ReactNode }) {
   const { refreshConfig, setUsage, user } = useApp();
   const [busy, setBusy] = useState(false);
   const [loadingProduct, setLoadingProduct] = useState(true);
@@ -84,7 +92,7 @@ function IapEngine({ productId, children }: { productId: string; children: React
   });
 
   const deliverImpl = async (purchase: Purchase) => {
-    if (purchase.productId !== productId) return false;
+    if (!productIds.includes(purchase.productId)) return false;
     const token = purchase.purchaseToken;
     if (!token) return false;
     if (!userRef.current) {
@@ -112,14 +120,17 @@ function IapEngine({ productId, children }: { productId: string; children: React
   useEffect(() => {
     if (!iap.connected) return;
     iap
-      .fetchProducts({ skus: [productId], type: 'subs' })
+      .fetchProducts({ skus: productIds, type: 'subs' })
       .catch(() => {})
       .finally(() => setLoadingProduct(false));
-  }, [iap.connected, productId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iap.connected, productIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const product = useMemo(() => iap.subscriptions.find((p) => p.id === productId) ?? null, [iap.subscriptions, productId]);
+  const products = useMemo(() => iap.subscriptions.filter((p) => productIds.includes(p.id)), [iap.subscriptions, productIds]);
+  const annualProduct = useMemo(() => products.find((p) => /annual|year/i.test(p.id)) ?? null, [products]);
+  const monthlyProduct = useMemo(() => products.find((p) => p.id !== annualProduct?.id) ?? null, [products, annualProduct]);
+  const product = monthlyProduct ?? products[0] ?? null;
 
-  const buy = useCallback(async () => {
+  const buy = useCallback(async (sku?: string) => {
     if (!userRef.current) {
       Alert.alert('Sign in first', 'Sign in with your email so Pro follows you to every device you use.');
       return;
@@ -128,16 +139,18 @@ function IapEngine({ productId, children }: { productId: string; children: React
       Alert.alert('App Store unavailable', 'Could not reach the App Store. Check your connection and try again.');
       return;
     }
+    const targetSku = sku || product?.id || productIds[0];
+    if (!targetSku) return;
     interactive.current = true;
     setBusy(true);
     try {
-      await iap.requestPurchase({ type: 'subs', request: { apple: { sku: productId } } });
+      await iap.requestPurchase({ type: 'subs', request: { apple: { sku: targetSku } } });
       // The result arrives in onPurchaseSuccess / onPurchaseError.
     } catch (e) {
       setBusy(false);
       if (!isUserCancelledError(e)) Alert.alert('Purchase not completed', (e as Error)?.message || 'Please try again.');
     }
-  }, [iap, productId]);
+  }, [iap, product?.id, productIds]);
 
   const restore = useCallback(async () => {
     if (!userRef.current) {
@@ -149,7 +162,7 @@ function IapEngine({ productId, children }: { productId: string; children: React
     try {
       await restorePurchases().catch(() => {});
       const purchases = await getAvailablePurchases();
-      const pro = purchases.find((p) => p.productId === productId);
+      const pro = purchases.find((p) => productIds.includes(p.productId));
       if (!pro) {
         Alert.alert('No subscription found', 'There is no active SwiftScan Pro subscription on this Apple ID.');
         return;
@@ -160,7 +173,7 @@ function IapEngine({ productId, children }: { productId: string; children: React
     } finally {
       setBusy(false);
     }
-  }, [productId]);
+  }, [productIds]);
 
   const manage = useCallback(async () => {
     try {
@@ -171,10 +184,10 @@ function IapEngine({ productId, children }: { productId: string; children: React
   }, []);
 
   const value = useMemo<IapState>(
-    // Offer Pro only once the App Store actually returns the subscription (e.g. it isn't sold
+    // Offer Pro only once the App Store actually returns at least one subscription (e.g. it isn't sold
     // until Apple approves it), so nobody sees a Subscribe button that can't work.
-    () => ({ available: !!product, product, loadingProduct, busy, buy, restore, manage }),
-    [product, loadingProduct, busy, buy, restore, manage],
+    () => ({ available: products.length > 0, product, products, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage }),
+    [products, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

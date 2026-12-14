@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
@@ -22,9 +23,24 @@ const PERKS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: strin
 export default function ProScreen() {
   const insets = useSafeAreaInsets();
   const { user, usage } = useApp();
-  const { available, product, loadingProduct, busy, buy, restore, manage } = useIap();
+  const { available, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage } = useIap();
+  const [plan, setPlan] = useState<'annual' | 'monthly'>('annual');
   const isPro = !!(user?.isPro || usage?.isPro);
-  const price = product?.displayPrice;
+  const hasAnnual = !!(monthlyProduct && annualProduct);
+  const selected = hasAnnual ? (plan === 'annual' ? annualProduct : monthlyProduct) : product ?? annualProduct;
+  const isAnnual = !!selected && selected.id === annualProduct?.id;
+  const price = selected?.displayPrice;
+  const savingsPct =
+    hasAnnual &&
+    typeof monthlyProduct?.price === 'number' &&
+    Number.isFinite(monthlyProduct.price) &&
+    monthlyProduct.price > 0 &&
+    typeof annualProduct?.price === 'number' &&
+    Number.isFinite(annualProduct.price) &&
+    annualProduct.price > 0 &&
+    annualProduct.price < monthlyProduct.price * 12
+      ? Math.round((1 - annualProduct.price / (monthlyProduct.price * 12)) * 100)
+      : null;
 
   const open = (url: string) => WebBrowser.openBrowserAsync(url);
 
@@ -88,17 +104,46 @@ export default function ProScreen() {
         </View>
       ) : (
         <View style={{ gap: 10 }}>
-          {loadingProduct && !product ? (
+          {hasAnnual && annualProduct && monthlyProduct ? (
+            <View style={styles.planGrid} accessibilityRole="radiogroup">
+              <Pressable
+                onPress={() => setPlan('annual')}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: plan === 'annual' }}
+                style={[styles.planCard, plan === 'annual' && styles.planCardActive]}
+              >
+                <View style={styles.planTop}>
+                  <Text style={styles.planName}>Annual</Text>
+                  {savingsPct ? (
+                    <View style={styles.saveBadge}>
+                      <Text style={styles.saveText}>{`Save ${savingsPct}%`}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.planPrice}>{`${annualProduct.displayPrice}/year`}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPlan('monthly')}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: plan === 'monthly' }}
+                style={[styles.planCard, plan === 'monthly' && styles.planCardActive]}
+              >
+                <Text style={styles.planName}>Monthly</Text>
+                <Text style={styles.planPrice}>{`${monthlyProduct.displayPrice}/month`}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {loadingProduct && !selected ? (
             <ActivityIndicator color={colors.pink400} style={{ paddingVertical: 18 }} />
           ) : (
             <PrimaryButton
-              title={price ? `Subscribe · ${price}/month` : 'Subscribe'}
-              onPress={buy}
+              title={price ? `Subscribe · ${price}/${isAnnual ? 'year' : 'month'}` : 'Subscribe'}
+              onPress={() => buy(selected?.id)}
               loading={busy}
-              disabled={!product}
+              disabled={!selected}
             />
           )}
-          {!loadingProduct && !product ? (
+          {!loadingProduct && !selected ? (
             <Text style={[styles.muted, { textAlign: 'center' }]}>{"Couldn't load the subscription from the App Store. Check your connection and try again later."}</Text>
           ) : null}
           <SecondaryButton title="Restore purchases" onPress={restore} disabled={busy} />
@@ -107,7 +152,7 @@ export default function ProScreen() {
 
       {!isPro && available ? (
         <Text style={styles.fine}>
-          {`SwiftScan Pro is a monthly auto-renewing subscription${price ? ` for ${price} per month` : ''}. Payment is charged to your Apple ID when you confirm. It renews automatically unless you cancel at least 24 hours before the end of the current period, and your account is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your Apple ID subscription settings. Free users keep 5 scans a day.`}
+          {`SwiftScan Pro is ${isAnnual ? 'an annual' : 'a monthly'} auto-renewing subscription${price ? ` for ${price} per ${isAnnual ? 'year' : 'month'}` : ''}. Payment is charged to your Apple ID when you confirm. It renews automatically unless you cancel at least 24 hours before the end of the current period, and your account is charged for renewal within 24 hours before the period ends. Manage or cancel anytime in your Apple ID subscription settings. Free users keep 5 scans a day.`}
         </Text>
       ) : null}
 
@@ -137,4 +182,20 @@ const styles = StyleSheet.create({
   fine: { color: colors.textFaint, fontSize: 12, lineHeight: 17 },
   links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
   link: { color: colors.textMuted, fontSize: 13, textDecorationLine: 'underline' },
+  planGrid: { flexDirection: 'row', gap: 10 },
+  planCard: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.ink900,
+    padding: 14,
+    gap: 4,
+  },
+  planCardActive: { borderColor: colors.pink400, backgroundColor: 'rgba(219,39,119,0.12)' },
+  planTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  planName: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  planPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  saveBadge: { borderRadius: 999, backgroundColor: 'rgba(16,185,129,0.18)', paddingHorizontal: 7, paddingVertical: 2 },
+  saveText: { color: colors.emerald, fontSize: 11, fontWeight: '800' },
 });
