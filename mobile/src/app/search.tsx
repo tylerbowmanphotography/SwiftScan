@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { PrimaryButton } from '../components/ui';
 import * as api from '../lib/api';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import { useRunScan } from '../lib/useRunScan';
 import { normalizeScannedCode } from '../lib/barcode';
 
@@ -12,6 +13,8 @@ const POPULAR = ['Sony WH-1000XM5', 'Apple AirPods Pro 2', 'Nintendo Switch OLED
 
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string; link?: string }>();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [query, setQuery] = useState(params.q || '');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loadingSuggest, setLoadingSuggest] = useState(false);
@@ -94,25 +97,27 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.ink950 },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: colors.ink900,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: 14,
-    height: 54,
-  },
-  input: { flex: 1, color: colors.text, fontSize: 17 },
-  list: { marginTop: 18, backgroundColor: colors.ink900, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
-  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  suggestionText: { color: colors.text, fontSize: 16, flex: 1 },
-  label: { color: colors.textMuted, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 28, marginBottom: 12 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, backgroundColor: colors.ink900, borderWidth: 1, borderColor: colors.line },
-  chipText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.ink950 },
+    inputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.ink900,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.line,
+      paddingHorizontal: 14,
+      height: 54,
+    },
+    input: { flex: 1, color: colors.text, fontSize: 17 },
+    list: { marginTop: 18, backgroundColor: colors.ink900, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, overflow: 'hidden' },
+    suggestion: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+    suggestionText: { color: colors.text, fontSize: 16, flex: 1 },
+    label: { color: colors.textMuted, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 28, marginBottom: 12 },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, backgroundColor: colors.ink900, borderWidth: 1, borderColor: colors.line },
+    chipText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  });
+}

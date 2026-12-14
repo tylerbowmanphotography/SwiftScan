@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
@@ -9,7 +9,8 @@ import { SITE_URL } from '../lib/api';
 import { BF_PROMO, FRIEND_CODE, isPromoActive } from '../lib/blackFriday';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
-import { colors } from '../lib/theme';
+import { type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 
 const APPLE_EULA = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
@@ -22,6 +23,8 @@ const PERKS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: strin
 export default function ProScreen() {
   const insets = useSafeAreaInsets();
   const { user, usage } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { available, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage } = useIap();
   const [plan, setPlan] = useState<'annual' | 'monthly'>('annual');
   const isPro = !!(user?.isPro || usage?.isPro);
@@ -171,29 +174,31 @@ export default function ProScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  hero: { borderRadius: 24, padding: 22, gap: 6, backgroundColor: colors.pink600 },
-  heroTitle: { color: '#fff', fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },
-  heroBody: { color: 'rgba(255,255,255,0.9)', fontSize: 16, lineHeight: 22 },
-  perkTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
-  fine: { color: colors.textFaint, fontSize: 12, lineHeight: 17 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  link: { color: colors.textMuted, fontSize: 13, textDecorationLine: 'underline' },
-  planGrid: { flexDirection: 'row', gap: 10 },
-  planCard: {
-    flex: 1,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.ink900,
-    padding: 14,
-    gap: 4,
-  },
-  planCardActive: { borderColor: colors.pink400, backgroundColor: 'rgba(219,39,119,0.12)' },
-  planTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  planName: { color: colors.text, fontSize: 14, fontWeight: '800' },
-  planPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  saveBadge: { borderRadius: 999, backgroundColor: 'rgba(16,185,129,0.18)', paddingHorizontal: 7, paddingVertical: 2 },
-  saveText: { color: colors.emerald, fontSize: 11, fontWeight: '800' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    hero: { borderRadius: 24, padding: 22, gap: 6, backgroundColor: colors.pink600 },
+    heroTitle: { color: '#fff', fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },
+    heroBody: { color: 'rgba(255,255,255,0.9)', fontSize: 16, lineHeight: 22 },
+    perkTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+    muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+    fine: { color: colors.textFaint, fontSize: 12, lineHeight: 17 },
+    links: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
+    link: { color: colors.textMuted, fontSize: 13, textDecorationLine: 'underline' },
+    planGrid: { flexDirection: 'row', gap: 10 },
+    planCard: {
+      flex: 1,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors.line,
+      backgroundColor: colors.ink900,
+      padding: 14,
+      gap: 4,
+    },
+    planCardActive: { borderColor: colors.pink400, backgroundColor: 'rgba(219,39,119,0.12)' },
+    planTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+    planName: { color: colors.text, fontSize: 14, fontWeight: '800' },
+    planPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+    saveBadge: { borderRadius: 999, backgroundColor: 'rgba(16,185,129,0.18)', paddingHorizontal: 7, paddingVertical: 2 },
+    saveText: { color: colors.emerald, fontSize: 11, fontWeight: '800' },
+  });
+}

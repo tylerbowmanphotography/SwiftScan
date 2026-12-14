@@ -1,16 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import * as api from '../lib/api';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 
 export default function AccountScreen() {
   const { user, usage, config, refreshConfig, signOut } = useApp();
+  const { colors, mode, setMode } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const iap = useIap();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -162,6 +165,23 @@ export default function AccountScreen() {
           </Card>
         )}
 
+        <Card style={{ gap: 10 }}>
+          <Text style={styles.subTitle}>Appearance</Text>
+          <View style={styles.segment}>
+            {(['light', 'dark'] as const).map((m) => (
+              <Pressable
+                key={m}
+                onPress={() => setMode(m)}
+                style={[styles.segBtn, mode === m && styles.segActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mode === m }}
+              >
+                <Text style={[styles.segText, mode === m && { color: '#fff' }]}>{m === 'light' ? 'Light' : 'Dark'}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Card>
+
         <View style={styles.links}>
           <Pressable onPress={() => openPage('/privacy')} hitSlop={8}>
             <Text style={styles.link}>Privacy Policy</Text>
@@ -176,10 +196,17 @@ export default function AccountScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  title: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  muted: { color: colors.textMuted, fontSize: 15, lineHeight: 21 },
-  input: { backgroundColor: colors.ink800, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, height: 54, paddingHorizontal: 16, color: colors.text, fontSize: 17 },
-  links: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 8 },
-  link: { color: colors.textMuted, fontSize: 14, textDecorationLine: 'underline' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    title: { color: colors.text, fontSize: 20, fontWeight: '800' },
+    subTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+    muted: { color: colors.textMuted, fontSize: 15, lineHeight: 21 },
+    input: { backgroundColor: colors.ink800, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, height: 54, paddingHorizontal: 16, color: colors.text, fontSize: 17 },
+    segment: { flexDirection: 'row', backgroundColor: colors.ink800, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: colors.line },
+    segBtn: { flex: 1, height: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+    segActive: { backgroundColor: colors.pink600 },
+    segText: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+    links: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 8 },
+    link: { color: colors.textMuted, fontSize: 14, textDecorationLine: 'underline' },
+  });
+}

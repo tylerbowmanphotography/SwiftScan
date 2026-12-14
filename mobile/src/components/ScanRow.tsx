@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, money, NEUTRAL_RATING, radius, ratingStyle } from '../lib/theme';
+import { money, NEUTRAL_RATING, radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import type { SavedScanItem } from '../lib/types';
 
 function timeAgo(ts: number) {
@@ -15,6 +17,8 @@ function timeAgo(ts: number) {
 }
 
 export function ScanRow({ item, onLongPress }: { item: SavedScanItem; onLongPress?: () => void }) {
+  const { colors, ratingStyle } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const r = item.scanResult;
   const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   return (
@@ -49,28 +53,30 @@ export function ScanRow({ item, onLongPress }: { item: SavedScanItem; onLongPres
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    backgroundColor: colors.ink900,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  thumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: colors.ink800,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  name: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  meta: { color: colors.textMuted, fontSize: 13 },
-  price: { color: colors.text, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      padding: 12,
+      backgroundColor: colors.ink900,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.line,
+    },
+    thumb: {
+      width: 48,
+      height: 48,
+      borderRadius: 12,
+      backgroundColor: colors.ink800,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    name: { color: colors.text, fontSize: 15, fontWeight: '700' },
+    meta: { color: colors.textMuted, fontSize: 13 },
+    price: { color: colors.text, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+  });
+}

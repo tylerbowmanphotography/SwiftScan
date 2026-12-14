@@ -1,12 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScanRow } from '../components/ScanRow';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import { useRunScan } from '../lib/useRunScan';
 
 const SAMPLES = [
@@ -19,6 +21,8 @@ const SAMPLES = [
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { history, trip, usage, user, config } = useApp();
+  const { colors, isDark, toggle } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const { run, busy } = useRunScan();
   const iap = useIap();
   const recent = history.slice(0, 5);
@@ -44,6 +48,7 @@ export default function Home() {
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: 6 }}>
+          <HeaderButton icon={isDark ? 'sunny-outline' : 'moon-outline'} label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} onPress={toggle} />
           {config?.accounts?.enabled !== false ? (
             <HeaderButton icon={user ? 'person' : 'person-outline'} label="Account" onPress={() => router.push('/account')} active={!!user} />
           ) : null}
@@ -189,9 +194,11 @@ function HeaderButton({
   active?: boolean;
   badge?: number;
 }) {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   return (
     <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={4} style={({ pressed }) => [styles.headerBtn, pressed && { backgroundColor: colors.ink800 }]}>
-      <Ionicons name={icon} size={18} color={active ? colors.pink600 : colors.text} />
+      <Ionicons name={icon} size={18} color={active ? (isDark ? colors.pink400 : colors.pink600) : colors.text} />
       {badge && badge > 0 ? (
         <View style={styles.headerBadge}>
           <Text style={styles.headerBadgeText}>{badge > 9 ? '9+' : badge}</Text>
@@ -202,13 +209,15 @@ function HeaderButton({
 }
 
 function SectionHeading({ title, hint, action }: { title: string; hint?: string; action?: { label: string; onPress: () => void } }) {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   return (
     <View style={{ marginTop: 4, gap: 3 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={styles.h2}>{title}</Text>
         {action ? (
           <Pressable onPress={action.onPress} hitSlop={10}>
-            <Text style={{ color: colors.pink600, fontWeight: '700', fontSize: 14 }}>{action.label}</Text>
+            <Text style={{ color: isDark ? colors.pink400 : colors.pink600, fontWeight: '700', fontSize: 14 }}>{action.label}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -217,7 +226,8 @@ function SectionHeading({ title, hint, action }: { title: string; hint?: string;
   );
 }
 
-const styles = StyleSheet.create({
+function makeStyles(colors: ColorPalette, isDark: boolean) {
+  return StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -232,9 +242,9 @@ const styles = StyleSheet.create({
   logo: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.pink600, alignItems: 'center', justifyContent: 'center' },
   brandText: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
   headerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.ink900,
@@ -364,8 +374,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: 16,
     paddingTop: 10,
-    backgroundColor: 'rgba(247,246,243,0.95)',
+    backgroundColor: isDark ? 'rgba(17,18,20,0.95)' : 'rgba(247,246,243,0.95)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
 });
+}

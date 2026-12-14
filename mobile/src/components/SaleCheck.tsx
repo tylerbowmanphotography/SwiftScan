@@ -7,7 +7,8 @@ import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
 import { checkSale, type SaleVerdict } from '../lib/saleCheck';
 import { parseEntries, recordEntry, summarize, type SaleEntry } from '../lib/savings';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import type { ProductScanResult } from '../lib/types';
 import { Card, SecondaryButton, SectionTitle } from './ui';
 
@@ -19,16 +20,20 @@ const toNumber = (s: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const TONE: Record<SaleVerdict, { color: string; tint: string }> = {
-  GREAT: { color: colors.emerald, tint: 'rgba(16,185,129,0.12)' },
-  GOOD: { color: colors.emerald, tint: 'rgba(16,185,129,0.12)' },
-  FAIR: { color: colors.amber, tint: 'rgba(245,158,11,0.12)' },
-  HIGH: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
-  INFLATED: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
-};
+function toneMap(colors: ColorPalette): Record<SaleVerdict, { color: string; tint: string }> {
+  return {
+    GREAT: { color: colors.emerald, tint: 'rgba(16,185,129,0.12)' },
+    GOOD: { color: colors.emerald, tint: 'rgba(16,185,129,0.12)' },
+    FAIR: { color: colors.amber, tint: 'rgba(245,158,11,0.12)' },
+    HIGH: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
+    INFLATED: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
+  };
+}
 
 /** "Is this sale real?": type the tag price (and the crossed-out price) to compare with SwiftScan's estimate. */
 export function SaleCheck({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [tag, setTag] = useState('');
   const [was, setWas] = useState('');
   const [readingTag, setReadingTag] = useState(false);
@@ -46,7 +51,7 @@ export function SaleCheck({ r }: { r: ProductScanResult }) {
       }),
     [tag, was, r],
   );
-  const tone = outcome ? TONE[outcome.verdict] : null;
+  const tone = outcome ? toneMap(colors)[outcome.verdict] : null;
 
   const [entries, setEntries] = useState<SaleEntry[]>([]);
   useEffect(() => {
@@ -140,20 +145,22 @@ export function SaleCheck({ r }: { r: ProductScanResult }) {
   );
 }
 
-const styles = StyleSheet.create({
-  hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  tagNotice: { color: colors.amber, fontSize: 12, fontWeight: '600' },
-  label: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  input: {
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: '700',
-    backgroundColor: colors.ink800,
-    borderRadius: radius.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  result: { borderWidth: 1, borderRadius: radius.md, padding: 12, gap: 6 },
-  headline: { fontSize: 16, fontWeight: '800' },
-  detail: { color: colors.text, fontSize: 14, lineHeight: 20 },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+    tagNotice: { color: colors.amber, fontSize: 12, fontWeight: '600' },
+    label: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+    input: {
+      color: colors.text,
+      fontSize: 17,
+      fontWeight: '700',
+      backgroundColor: colors.ink800,
+      borderRadius: radius.sm,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    result: { borderWidth: 1, borderRadius: radius.md, padding: 12, gap: 6 },
+    headline: { fontSize: 16, fontWeight: '800' },
+    detail: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  });
+}

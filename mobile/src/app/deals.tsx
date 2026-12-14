@@ -1,16 +1,19 @@
 import { Stack } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, SectionTitle } from '../components/ui';
 import * as api from '../lib/api';
 import { getAffiliateUrl } from '../lib/affiliate';
-import { colors } from '../lib/theme';
+import { type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 
 /** Browse current coupons and promo codes by store (found on the web, not guaranteed). */
 export default function DealsScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [store, setStore] = useState<string>(api.DEAL_STORES[0]);
   const [data, setData] = useState<api.CouponSearch | null>(null);
   const [loading, setLoading] = useState(true);
@@ -88,15 +91,17 @@ export default function DealsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.ink950 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.ink800, borderWidth: 1, borderColor: colors.line },
-  chipOn: { backgroundColor: colors.pink600, borderColor: colors.pink600 },
-  chipText: { color: colors.textMuted, fontWeight: '700', fontSize: 14 },
-  row: { flexDirection: 'row', paddingVertical: 12 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  title: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
-  fine: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  code: { alignSelf: 'flex-start', color: colors.pink400, fontSize: 15, fontWeight: '800', letterSpacing: 1, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.pink400, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden', fontFamily: 'Menlo' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.ink950 },
+    chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.ink800, borderWidth: 1, borderColor: colors.line },
+    chipOn: { backgroundColor: colors.pink600, borderColor: colors.pink600 },
+    chipText: { color: colors.textMuted, fontWeight: '700', fontSize: 14 },
+    row: { flexDirection: 'row', paddingVertical: 12 },
+    divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+    title: { color: colors.text, fontSize: 16, fontWeight: '700' },
+    muted: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+    fine: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+    code: { alignSelf: 'flex-start', color: colors.pink400, fontSize: 15, fontWeight: '800', letterSpacing: 1, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.pink400, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden', fontFamily: 'Menlo' },
+  });
+}

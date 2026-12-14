@@ -1,16 +1,20 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Pill, PrimaryButton, SecondaryButton, SectionTitle } from '../components/ui';
 import { compareProducts, type ComparableSnapshot } from '../lib/compareItems';
 import { useApp } from '../lib/store';
-import { colors } from '../lib/theme';
+import { type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 
 const money = (v: number | null) => (v !== null ? `$${v.toFixed(2)}` : '—');
 
 export default function CompareScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const params = useLocalSearchParams<{ aId?: string; bId?: string }>();
   const aParam = Array.isArray(params.aId) ? params.aId[0] : params.aId;
   const bParam = Array.isArray(params.bId) ? params.bId[0] : params.bId;
@@ -143,6 +147,8 @@ function CompareColumn({
   isBetterUnit: boolean;
   onOpen: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <Card style={styles.col}>
       <View style={styles.badgeRow}>
@@ -193,34 +199,36 @@ function CompareColumn({
   );
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
-  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  itemTitle: { color: colors.text, fontSize: 18, fontWeight: '800', lineHeight: 24 },
-  bigPrice: { color: colors.pink400, fontSize: 20, fontWeight: '900' },
-  muted: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
-  pickRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-  },
-  pickName: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  winnerText: { color: colors.emerald, fontSize: 15, fontWeight: '800' },
-  winnerSub: { color: colors.text, fontSize: 13, fontWeight: '700' },
-  grid: { flexDirection: 'row', gap: 10, alignItems: 'stretch' },
-  col: { flex: 1, padding: 14, gap: 10 },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  colLabel: { color: colors.textFaint, fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
-  colTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
-  colMeta: { color: colors.textMuted, fontSize: 12 },
-  metric: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 8, gap: 2 },
-  metricLabel: { color: colors.textFaint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  metricValue: { color: colors.text, fontSize: 20, fontWeight: '900' },
-  metricSub: { color: colors.text, fontSize: 13 },
-  bestUnit: { color: colors.emerald, fontSize: 11, fontWeight: '800' },
-  openLink: { color: colors.pink400, fontSize: 13, fontWeight: '700' },
-  disclaimer: { color: colors.textFaint, fontSize: 12, textAlign: 'center', lineHeight: 17 },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
+    emptyTitle: { color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
+    itemTitle: { color: colors.text, fontSize: 18, fontWeight: '800', lineHeight: 24 },
+    bigPrice: { color: colors.pink400, fontSize: 20, fontWeight: '900' },
+    muted: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+    pickRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 10,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.line,
+    },
+    pickName: { color: colors.text, fontSize: 14, fontWeight: '700' },
+    winnerText: { color: colors.emerald, fontSize: 15, fontWeight: '800' },
+    winnerSub: { color: colors.text, fontSize: 13, fontWeight: '700' },
+    grid: { flexDirection: 'row', gap: 10, alignItems: 'stretch' },
+    col: { flex: 1, padding: 14, gap: 10 },
+    badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+    colLabel: { color: colors.textFaint, fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
+    colTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
+    colMeta: { color: colors.textMuted, fontSize: 12 },
+    metric: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 8, gap: 2 },
+    metricLabel: { color: colors.textFaint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+    metricValue: { color: colors.text, fontSize: 20, fontWeight: '900' },
+    metricSub: { color: colors.text, fontSize: 13 },
+    bestUnit: { color: colors.emerald, fontSize: 11, fontWeight: '800' },
+    openLink: { color: colors.pink400, fontSize: 13, fontWeight: '700' },
+    disclaimer: { color: colors.textFaint, fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  });
+}

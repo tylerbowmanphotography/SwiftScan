@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
@@ -17,13 +17,16 @@ import { enablePushAlerts } from '../lib/push';
 import { useApp } from '../lib/store';
 import { tripItemId } from '../lib/tripCart';
 import { starFills } from '../lib/stars';
-import { colors, money, NEUTRAL_RATING, radius, ratingStyle } from '../lib/theme';
+import { money, NEUTRAL_RATING, radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import type { ProductScanResult } from '../lib/types';
 import { unitPriceLabel } from '../lib/unitPrice';
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { getItem, updateItem, trip, addToTrip, config, user } = useApp();
+  const { colors, ratingStyle } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const item = id ? getItem(id) : undefined;
 
@@ -177,6 +180,8 @@ export default function ResultScreen() {
 }
 
 function PriceStat({ label, value, big }: { label: string; value?: number; big?: boolean }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={{ flex: big ? 1.3 : 1 }}>
       <Text style={styles.statLabel}>{label}</Text>
@@ -188,6 +193,8 @@ function PriceStat({ label, value, big }: { label: string; value?: number; big?:
 }
 
 function PriceComparison({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const rows = r.priceComparison || [];
   if (!rows.length) return null;
   const finitePrices = rows.map((p) => p.price).filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
@@ -237,6 +244,8 @@ function PriceComparison({ r }: { r: ProductScanResult }) {
 }
 
 function PriceHistory({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const h = r.historicalPriceRange;
   const low = h?.lowestEver;
   const high = h?.highestPrice;
@@ -282,6 +291,8 @@ function PriceHistory({ r }: { r: ProductScanResult }) {
 }
 
 function ProsCons({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (!r.pros?.length && !r.cons?.length) return null;
   return (
     <Card style={{ gap: 14 }}>
@@ -312,6 +323,8 @@ function ProsCons({ r }: { r: ProductScanResult }) {
 }
 
 function PriceAlert({ r, signedIn }: { r: ProductScanResult; signedIn: boolean }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [target, setTarget] = useState(r.greatDealPrice ? String(Math.round(r.greatDealPrice)) : '');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -363,6 +376,8 @@ function PriceAlert({ r, signedIn }: { r: ProductScanResult; signedIn: boolean }
 const SUGGESTED_QUESTIONS = ["What's included in the box?", 'Does it have a warranty?', 'How does it compare to competitors?'];
 
 function AskQuestion({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [q, setQ] = useState('');
   const [thread, setThread] = useState<{ q: string; a?: string; err?: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -424,6 +439,7 @@ function AskQuestion({ r }: { r: ProductScanResult }) {
 }
 
 function LocalStores({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
   const openMap = () => {
     const q = encodeURIComponent(r.productName);
     Linking.openURL(`https://maps.apple.com/?q=${q}`).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`));
@@ -438,6 +454,8 @@ function LocalStores({ r }: { r: ProductScanResult }) {
 }
 
 function RatingRow({ rating }: { rating: NonNullable<ProductScanResult['starRating']> }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <Pressable onPress={() => Linking.openURL(rating.sourceUrl).catch(() => {})} style={styles.ratingRow} accessibilityRole="link">
       <View style={{ flexDirection: 'row' }}>
@@ -460,6 +478,8 @@ function RatingRow({ rating }: { rating: NonNullable<ProductScanResult['starRati
 
 /** Separate rating lookup, only after someone asks. Skipped when the price check already included one. */
 function ReviewLookup({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [opened, setOpened] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rating, setRating] = useState<api.ProductRating | null>(null);
@@ -488,6 +508,8 @@ function ReviewLookup({ r }: { r: ProductScanResult }) {
 }
 
 function Coupons({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [result, setResult] = useState<api.CouponSearch | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -564,43 +586,45 @@ function Coupons({ r }: { r: ProductScanResult }) {
   );
 }
 
-const styles = StyleSheet.create({
-  code: { alignSelf: 'flex-start', color: colors.pink400, fontSize: 15, fontWeight: '800', letterSpacing: 1, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.pink400, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden', fontFamily: 'Menlo' },
-  screen: { flex: 1, backgroundColor: colors.ink950 },
-  thumb: { width: 76, height: 76, borderRadius: 18, backgroundColor: colors.ink800 },
-  name: { color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
-  meta: { color: colors.textMuted, fontSize: 14, marginTop: 3 },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
-  ratingText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  identRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
-  identText: { color: colors.textMuted, fontSize: 13 },
-  verdict: { borderRadius: radius.xl, padding: 20, gap: 8 },
-  verdictLabel: { color: '#fff', fontSize: 24, fontWeight: '800' },
-  verdictAdvice: { color: 'rgba(255,255,255,0.9)', fontSize: 15, lineHeight: 21 },
-  priceRow: { flexDirection: 'row', gap: 12, marginTop: 10, alignItems: 'flex-end' },
-  statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  statLabelDark: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  statValue: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
-  unitPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: -6 },
-  disclaimer: { color: colors.textFaint, fontSize: 12, lineHeight: 17, textAlign: 'center' },
-  body: { color: colors.text, fontSize: 15, lineHeight: 22 },
-  specRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 10 },
-  specLabel: { color: colors.textMuted, fontSize: 14, flexShrink: 0 },
-  specValue: { color: colors.text, fontSize: 14, fontWeight: '600', flex: 1, textAlign: 'right' },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  storeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  storeName: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  storePrice: { color: colors.text, fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  track: { height: 10, borderRadius: 5, overflow: 'hidden' },
-  marker: { position: 'absolute', width: 6, height: 20, marginLeft: -3, borderRadius: 3, backgroundColor: '#fff', top: 0, borderWidth: 1.5, borderColor: colors.text },
-  rangeValue: { color: colors.text, fontSize: 16, fontWeight: '700', marginTop: 2, fontVariant: ['tabular-nums'] },
-  subhead: { fontSize: 14, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
-  bullet: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
-  bulletText: { color: colors.text, fontSize: 15, lineHeight: 21, flex: 1 },
-  priceInput: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.ink800, borderRadius: radius.md, paddingHorizontal: 14, height: 56, borderWidth: 1, borderColor: colors.line },
-  qBubble: { alignSelf: 'flex-end', backgroundColor: colors.pink700, borderRadius: 16, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '85%' },
-  qText: { color: '#fff', fontSize: 15 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.ink800, borderWidth: 1, borderColor: colors.line },
-  chipText: { color: colors.text, fontSize: 13, fontWeight: '600' },
-  askRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.ink800, borderRadius: radius.md, paddingLeft: 14, paddingRight: 8, height: 50, borderWidth: 1, borderColor: colors.line },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    code: { alignSelf: 'flex-start', color: colors.pink400, fontSize: 15, fontWeight: '800', letterSpacing: 1, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.pink400, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden', fontFamily: 'Menlo' },
+    screen: { flex: 1, backgroundColor: colors.ink950 },
+    thumb: { width: 76, height: 76, borderRadius: 18, backgroundColor: colors.ink800 },
+    name: { color: colors.text, fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+    meta: { color: colors.textMuted, fontSize: 14, marginTop: 3 },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+    ratingText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+    identRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -4 },
+    identText: { color: colors.textMuted, fontSize: 13 },
+    verdict: { borderRadius: radius.xl, padding: 20, gap: 8 },
+    verdictLabel: { color: '#fff', fontSize: 24, fontWeight: '800' },
+    verdictAdvice: { color: 'rgba(255,255,255,0.9)', fontSize: 15, lineHeight: 21 },
+    priceRow: { flexDirection: 'row', gap: 12, marginTop: 10, alignItems: 'flex-end' },
+    statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+    statLabelDark: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+    statValue: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+    unitPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: -6 },
+    disclaimer: { color: colors.textFaint, fontSize: 12, lineHeight: 17, textAlign: 'center' },
+    body: { color: colors.text, fontSize: 15, lineHeight: 22 },
+    specRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 10 },
+    specLabel: { color: colors.textMuted, fontSize: 14, flexShrink: 0 },
+    specValue: { color: colors.text, fontSize: 14, fontWeight: '600', flex: 1, textAlign: 'right' },
+    divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+    storeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+    storeName: { color: colors.text, fontSize: 16, fontWeight: '700' },
+    storePrice: { color: colors.text, fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
+    track: { height: 10, borderRadius: 5, overflow: 'hidden' },
+    marker: { position: 'absolute', width: 6, height: 20, marginLeft: -3, borderRadius: 3, backgroundColor: '#fff', top: 0, borderWidth: 1.5, borderColor: colors.text },
+    rangeValue: { color: colors.text, fontSize: 16, fontWeight: '700', marginTop: 2, fontVariant: ['tabular-nums'] },
+    subhead: { fontSize: 14, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
+    bullet: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+    bulletText: { color: colors.text, fontSize: 15, lineHeight: 21, flex: 1 },
+    priceInput: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.ink800, borderRadius: radius.md, paddingHorizontal: 14, height: 56, borderWidth: 1, borderColor: colors.line },
+    qBubble: { alignSelf: 'flex-end', backgroundColor: colors.pink700, borderRadius: 16, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '85%' },
+    qText: { color: '#fff', fontSize: 15 },
+    chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.ink800, borderWidth: 1, borderColor: colors.line },
+    chipText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+    askRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.ink800, borderRadius: radius.md, paddingLeft: 14, paddingRight: 8, height: 50, borderWidth: 1, borderColor: colors.line },
+  });
+}

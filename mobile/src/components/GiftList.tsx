@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { addGift, emptyList, encodeShare, parseGiftList, removeGift, setBudget, totals, type GiftList as List } from '../lib/giftList';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import type { ProductScanResult } from '../lib/types';
 import { Card, SecondaryButton, SectionTitle } from './ui';
 
@@ -16,6 +17,8 @@ const toNumber = (s: string) => {
 
 /** Holiday gift list: add this product at the price you plan to pay and keep a running total against a budget. */
 export function GiftList({ r }: { r: ProductScanResult }) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [list, setList] = useState<List>(emptyList());
   const [price, setPrice] = useState('');
   const [budget, setBudgetText] = useState('');
@@ -85,12 +88,14 @@ export function GiftList({ r }: { r: ProductScanResult }) {
   );
 }
 
-const styles = StyleSheet.create({
-  hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  label: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  input: { color: colors.text, fontSize: 17, fontWeight: '700', backgroundColor: colors.ink800, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { flex: 1, color: colors.text, fontSize: 14 },
-  price: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  total: { color: colors.text, fontSize: 14, fontWeight: '800' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+    label: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+    input: { color: colors.text, fontSize: 17, fontWeight: '700', backgroundColor: colors.ink800, borderRadius: radius.sm, paddingHorizontal: 12, paddingVertical: 10 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    name: { flex: 1, color: colors.text, fontSize: 14 },
+    price: { color: colors.text, fontSize: 14, fontWeight: '700' },
+    total: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  });
+}

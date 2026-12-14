@@ -1,6 +1,52 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
+
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    primary: {
+      height: 54,
+      borderRadius: radius.md,
+      backgroundColor: colors.pink600,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 20,
+    },
+    primaryText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+    secondary: {
+      height: 52,
+      borderRadius: radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexDirection: 'row',
+      gap: 8,
+      paddingHorizontal: 18,
+      backgroundColor: colors.ink800,
+      borderWidth: 1,
+      borderColor: colors.line,
+    },
+    secondaryText: { color: colors.text, fontSize: 16, fontWeight: '600' },
+    card: {
+      backgroundColor: colors.ink900,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.line,
+      padding: 18,
+    },
+    sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+    sectionTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
+    pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignSelf: 'flex-start' },
+    pillText: { fontSize: 12, fontWeight: '700' },
+  });
+}
+
+function useUiStyles() {
+  const { colors } = useTheme();
+  return useMemo(() => makeStyles(colors), [colors]);
+}
 
 export function PrimaryButton({
   title,
@@ -17,6 +63,7 @@ export function PrimaryButton({
   style?: StyleProp<ViewStyle>;
   icon?: React.ReactNode;
 }) {
+  const styles = useUiStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -47,6 +94,7 @@ export function SecondaryButton({
   textStyle?: StyleProp<TextStyle>;
   icon?: React.ReactNode;
 }) {
+  const styles = useUiStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -61,10 +109,12 @@ export function SecondaryButton({
 }
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useUiStyles();
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
 export function SectionTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
+  const styles = useUiStyles();
   return (
     <View style={styles.sectionRow}>
       <Text style={styles.sectionTitle}>{children}</Text>
@@ -73,48 +123,12 @@ export function SectionTitle({ children, right }: { children: React.ReactNode; r
   );
 }
 
-export function Pill({ text, color = colors.pink400, bg = 'rgba(236,72,153,0.12)' }: { text: string; color?: string; bg?: string }) {
+export function Pill({ text, color, bg = 'rgba(236,72,153,0.12)' }: { text: string; color?: string; bg?: string }) {
+  const { colors } = useTheme();
+  const styles = useUiStyles();
   return (
     <View style={[styles.pill, { backgroundColor: bg }]}>
-      <Text style={[styles.pillText, { color }]}>{text}</Text>
+      <Text style={[styles.pillText, { color: color ?? colors.pink400 }]}>{text}</Text>
     </View>
   );
 }
-
-export const styles = StyleSheet.create({
-  primary: {
-    height: 54,
-    borderRadius: radius.md,
-    backgroundColor: colors.pink600,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 20,
-  },
-  primaryText: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  secondary: {
-    height: 52,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 18,
-    backgroundColor: colors.ink800,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  secondaryText: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  card: {
-    backgroundColor: colors.ink900,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 18,
-  },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  sectionTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
-  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignSelf: 'flex-start' },
-  pillText: { fontSize: 12, fontWeight: '700' },
-});

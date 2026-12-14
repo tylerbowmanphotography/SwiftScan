@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/ui';
@@ -12,7 +12,8 @@ import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
 import { normalizeScannedCode } from '../lib/barcode';
 import { donateToSiri } from '../lib/siri';
-import { colors } from '../lib/theme';
+import { type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import { useRunScan } from '../lib/useRunScan';
 
 const WIDE_LENS = 'AVCaptureDeviceTypeBuiltInWideAngleCamera';
@@ -23,6 +24,8 @@ const PRODUCT_BARCODES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'itf14', 'code128',
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { compareWith } = useLocalSearchParams<{ compareWith?: string }>();
   const compareWithId = Array.isArray(compareWith) ? compareWith[0] : compareWith;
   const [permission, requestPermission] = useCameraPermissions();
@@ -261,35 +264,37 @@ export default function ScanScreen() {
 }
 
 const FRAME = 270;
-const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: '#000' },
-  center: { alignItems: 'center', justifyContent: 'center' },
-  frame: { width: FRAME, height: FRAME * 0.72 },
-  corner: { position: 'absolute', width: 42, height: 42, borderColor: colors.pink500 },
-  hint: { color: '#fff', marginTop: 24, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingHorizontal: 40, textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 6 },
-  lensRow: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', gap: 6, padding: 4, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.5)' },
-  lensBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, height: 34, borderRadius: 17 },
-  lensBtnOn: { backgroundColor: '#fde68a' },
-  lensText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  topRow: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between' },
-  roundBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  roundBtnLg: { width: 54, height: 54, borderRadius: 27, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  bottomRow: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center' },
-  shutter: { width: 80, height: 80, borderRadius: 40, borderWidth: 5, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: colors.pink600 },
-  close: { position: 'absolute', left: 16, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  permTitle: { color: colors.text, fontSize: 24, fontWeight: '800', marginTop: 16 },
-  permBody: { color: colors.textMuted, fontSize: 16, lineHeight: 23, textAlign: 'center', marginTop: 10 },
-  missCard: { position: 'absolute', left: 16, right: 16, backgroundColor: 'rgba(16,20,38,0.94)', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: 'rgba(251,191,36,0.4)' },
-  missHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  missTitle: { color: colors.text, fontSize: 16, fontWeight: '800', flex: 1 },
-  missBody: { color: colors.textMuted, fontSize: 14, lineHeight: 20, marginTop: 6 },
-  missActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
-  missLink: { color: colors.pink400, fontSize: 15, fontWeight: '700' },
-  missDismiss: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
-  busy: { backgroundColor: 'rgba(7,11,25,0.72)' },
-  busyCard: { backgroundColor: colors.ink900, borderRadius: 24, padding: 26, alignItems: 'center', marginHorizontal: 40, borderWidth: 1, borderColor: colors.line },
-  busyThumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: '#fff' },
-  busyTitle: { color: colors.text, fontSize: 17, fontWeight: '700', marginTop: 14, textAlign: 'center' },
-  busySub: { color: colors.textMuted, fontSize: 14, marginTop: 6, textAlign: 'center' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    fill: { flex: 1, backgroundColor: '#000' },
+    center: { alignItems: 'center', justifyContent: 'center' },
+    frame: { width: FRAME, height: FRAME * 0.72 },
+    corner: { position: 'absolute', width: 42, height: 42, borderColor: colors.pink500 },
+    hint: { color: '#fff', marginTop: 24, fontSize: 15, fontWeight: '600', textAlign: 'center', paddingHorizontal: 40, textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 6 },
+    lensRow: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', gap: 6, padding: 4, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.5)' },
+    lensBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 14, height: 34, borderRadius: 17 },
+    lensBtnOn: { backgroundColor: '#fde68a' },
+    lensText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+    topRow: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between' },
+    roundBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+    roundBtnLg: { width: 54, height: 54, borderRadius: 27, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+    bottomRow: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', justifyContent: 'space-evenly', alignItems: 'center' },
+    shutter: { width: 80, height: 80, borderRadius: 40, borderWidth: 5, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+    shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: colors.pink600 },
+    close: { position: 'absolute', left: 16, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    permTitle: { color: '#f8fafc', fontSize: 24, fontWeight: '800', marginTop: 16 },
+    permBody: { color: '#94a3b8', fontSize: 16, lineHeight: 23, textAlign: 'center', marginTop: 10 },
+    missCard: { position: 'absolute', left: 16, right: 16, backgroundColor: colors.ink900, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: 'rgba(251,191,36,0.4)' },
+    missHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    missTitle: { color: colors.text, fontSize: 16, fontWeight: '800', flex: 1 },
+    missBody: { color: colors.textMuted, fontSize: 14, lineHeight: 20, marginTop: 6 },
+    missActions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
+    missLink: { color: colors.pink400, fontSize: 15, fontWeight: '700' },
+    missDismiss: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
+    busy: { backgroundColor: 'rgba(7,11,25,0.72)' },
+    busyCard: { backgroundColor: colors.ink900, borderRadius: 24, padding: 26, alignItems: 'center', marginHorizontal: 40, borderWidth: 1, borderColor: colors.line },
+    busyThumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: '#fff' },
+    busyTitle: { color: colors.text, fontSize: 17, fontWeight: '700', marginTop: 14, textAlign: 'center' },
+    busySub: { color: colors.textMuted, fontSize: 14, marginTop: 6, textAlign: 'center' },
+  });
+}

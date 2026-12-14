@@ -5,13 +5,16 @@ import { ActionSheetIOS, Alert, FlatList, Platform, Pressable, StyleSheet, Text,
 import { ScanRow } from '../components/ScanRow';
 import { PrimaryButton } from '../components/ui';
 import { useApp } from '../lib/store';
-import { colors, radius } from '../lib/theme';
+import { radius, type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import type { SavedScanItem } from '../lib/types';
 
 type Filter = 'all' | 'saved';
 
 export default function HistoryScreen() {
   const { history, updateItem, removeItem, clearHistory } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -94,12 +97,14 @@ export default function HistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.ink900, borderRadius: radius.md, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: colors.line },
-  input: { flex: 1, color: colors.text, fontSize: 16 },
-  segment: { flexDirection: 'row', backgroundColor: colors.ink900, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: colors.line },
-  segBtn: { flex: 1, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  segActive: { backgroundColor: colors.ink700 },
-  segText: { color: colors.textMuted, fontSize: 14, fontWeight: '600' },
-  tip: { color: colors.textFaint, fontSize: 12, textAlign: 'center', marginTop: 10 },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    search: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.ink900, borderRadius: radius.md, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: colors.line },
+    input: { flex: 1, color: colors.text, fontSize: 16 },
+    segment: { flexDirection: 'row', backgroundColor: colors.ink900, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: colors.line },
+    segBtn: { flex: 1, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+    segActive: { backgroundColor: colors.ink700 },
+    segText: { color: colors.textMuted, fontSize: 14, fontWeight: '600' },
+    tip: { color: colors.textFaint, fontSize: 12, textAlign: 'center', marginTop: 10 },
+  });
+}

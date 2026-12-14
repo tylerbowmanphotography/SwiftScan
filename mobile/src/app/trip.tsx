@@ -1,17 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
+import { useMemo } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Pill, PrimaryButton, SecondaryButton } from '../components/ui';
 import { getAffiliateUrl } from '../lib/affiliate';
 import { useApp } from '../lib/store';
-import { colors } from '../lib/theme';
+import { type ColorPalette } from '../lib/theme';
+import { useTheme } from '../lib/themeContext';
 import { summarizeTrip, type TripItemVerdict } from '../lib/tripCart';
 
 const money = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—');
 
-function verdictMeta(verdict: TripItemVerdict, diff: number | null) {
+function verdictMeta(verdict: TripItemVerdict, diff: number | null, colors: ColorPalette) {
   if (verdict === 'order_online') {
     return {
       text: diff !== null && diff > 0 ? `Cheaper online · save $${diff.toFixed(2)}` : 'Cheaper online',
@@ -35,6 +37,8 @@ function verdictMeta(verdict: TripItemVerdict, diff: number | null) {
 export default function TripScreen() {
   const insets = useSafeAreaInsets();
   const { trip, updateTripShelfPrice, removeFromTrip, clearTrip } = useApp();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const summary = summarizeTrip(trip);
 
   const openStore = (url?: string, retailer?: string, name?: string) => {
@@ -80,7 +84,7 @@ export default function TripScreen() {
       </Card>
 
       {summary.items.map((item) => {
-        const badge = verdictMeta(item.verdict, item.diff);
+        const badge = verdictMeta(item.verdict, item.diff, colors);
         return (
           <Card key={item.id} style={{ gap: 10 }}>
             <View style={styles.rowBetween}>
@@ -144,28 +148,30 @@ export default function TripScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
-  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
-  muted: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  summaryTitle: { color: colors.text, fontSize: 17, fontWeight: '800' },
-  totalRow: { flexDirection: 'row', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 10 },
-  label: { color: colors.textFaint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  totalVal: { color: colors.text, fontSize: 24, fontWeight: '900' },
-  itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
-  inputs: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  input: {
-    height: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.ink950,
-    color: colors.text,
-    paddingHorizontal: 12,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  onlineVal: { color: colors.text, fontSize: 15, fontWeight: '800', paddingTop: 6 },
-  storeLink: { color: colors.pink400, fontSize: 13, fontWeight: '800' },
-});
+function makeStyles(colors: ColorPalette) {
+  return StyleSheet.create({
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
+    emptyTitle: { color: colors.text, fontSize: 20, fontWeight: '800', textAlign: 'center' },
+    muted: { color: colors.textMuted, fontSize: 13, lineHeight: 19 },
+    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    summaryTitle: { color: colors.text, fontSize: 17, fontWeight: '800' },
+    totalRow: { flexDirection: 'row', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 10 },
+    label: { color: colors.textFaint, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+    totalVal: { color: colors.text, fontSize: 24, fontWeight: '900' },
+    itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
+    inputs: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+    input: {
+      height: 40,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.line,
+      backgroundColor: colors.ink950,
+      color: colors.text,
+      paddingHorizontal: 12,
+      fontSize: 15,
+      fontWeight: '700',
+    },
+    onlineVal: { color: colors.text, fontSize: 15, fontWeight: '800', paddingTop: 6 },
+    storeLink: { color: colors.pink400, fontSize: 13, fontWeight: '800' },
+  });
+}
