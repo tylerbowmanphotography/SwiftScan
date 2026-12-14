@@ -21,6 +21,7 @@ export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
             </div>
           </div>
           <nav aria-label="Legal" className="flex gap-6 text-sm font-bold text-slate-700 dark:text-slate-200">
+            <a href="/prices" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Prices</a>
             <a href="/deals" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Deals</a>
             <a href="/privacy" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Privacy Policy</a>
             <a href="/terms" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Terms of Service</a>

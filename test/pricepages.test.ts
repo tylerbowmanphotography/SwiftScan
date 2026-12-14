@@ -112,7 +112,10 @@ test("price page meta, estimate label, store link, and JSON-LD omit fake offers 
   assert.match(fresh, /property="og:title" content="Sony WH-1000XM5 price check \| SwiftScan"/);
   assert.match(fresh, /property="og:description" content="[^"]*AI estimate/);
   assert.match(fresh, /property="og:url" content="https:\/\/www\.swiftscan\.store\/p\/012345678905"/);
-  assert.match(fresh, /property="og:image" content="https:\/\/images\.example\.com\/wh1000\.jpg"/);
+  assert.match(fresh, /property="og:image" content="https:\/\/www\.swiftscan\.store\/p\/012345678905\/og\.png"/);
+  assert.match(fresh, /property="og:image:width" content="1200"/);
+  assert.match(fresh, /property="og:image:height" content="630"/);
+  assert.match(fresh, /name="twitter:image" content="https:\/\/www\.swiftscan\.store\/p\/012345678905\/og\.png"/);
   assert.match(fresh, /name="twitter:card" content="summary_large_image"/);
   assert.match(fresh, /name="twitter:title"/);
   assert.match(fresh, /name="twitter:description"/);
@@ -306,6 +309,21 @@ test("publishing dedupes slugs, keeps checked dates on cache hits, and the publi
     const cfg = await fetch(base + "/api/config");
     const usage = await cfg.json();
     assert.equal(usage.usage.used, 0);
+
+    const og = await fetch(base + "/p/012345678905/og.png");
+    assert.equal(og.status, 200);
+    assert.match(og.headers.get("content-type") || "", /image\/png/);
+    const ogBuf = new Uint8Array(await og.arrayBuffer());
+    assert.deepEqual(Array.from(ogBuf.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+    assert.equal((await fetch(base + "/p/does-not-exist/og.png")).status, 404);
+
+    const hub = await fetch(base + "/prices");
+    const hubHtml = await hub.text();
+    assert.equal(hub.status, 200);
+    assert.ok(hubHtml.includes('<meta name="apple-itunes-app" content="app-id=6823987573">'));
+    assert.ok(hubHtml.includes('/p/012345678905'));
+    assert.ok(hubHtml.includes("Sony WH-1000XM5"));
+    assert.ok(!hubHtml.includes('/p/mystery-object'));
 
     const withSkim = renderPricePage(kept!, {
       now: checkedAt + 60_000,

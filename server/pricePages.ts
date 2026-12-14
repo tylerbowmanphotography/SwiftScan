@@ -9,6 +9,7 @@ import type { Express, Request, Response } from "express";
 import { getStore, type Store } from "./db";
 import { escapeHtml, hashShort } from "./util";
 import { getAffiliateConfig } from "./monetization";
+import { renderPriceOgPng } from "./ogCard";
 import { PRICE_SITE, pricePageUrl, productSlug, slugifyName } from "../src/utils/pricePage";
 
 export const PRICE_PAGE_TTL_SEC = 400 * 86400;
@@ -498,10 +499,8 @@ export function renderPricePage(page: PricePageRecord, opts: RenderOpts = {}): s
     ? `<p>Rated ${escapeHtml(String(page.rating.rating))}/5${page.rating.reviewCount ? ` from ${page.rating.reviewCount.toLocaleString("en-US")} reviews` : ""} on <a href="${escapeHtml(page.rating.sourceUrl)}" rel="noopener noreferrer">${escapeHtml(page.rating.source)}</a>.</p>`
     : "";
   const ld = jsonLd(page, desc, canonical, range);
-  const card = page.imageUrl ? "summary_large_image" : "summary";
-  const imageMeta = page.imageUrl
-    ? `<meta property="og:image" content="${escapeHtml(page.imageUrl)}">\n<meta name="twitter:image" content="${escapeHtml(page.imageUrl)}">`
-    : "";
+  const ogImage = `${PRICE_SITE}/p/${page.slug}/og.png`;
+  const imageMeta = `<meta property="og:image" content="${escapeHtml(ogImage)}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta name="twitter:image" content="${escapeHtml(ogImage)}">`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
@@ -513,7 +512,7 @@ export function renderPricePage(page: PricePageRecord, opts: RenderOpts = {}): s
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SwiftScan">
 ${imageMeta}
-<meta name="twitter:card" content="${card}">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(desc)}">
 <meta name="robots" content="${indexable ? "index,follow" : "noindex,follow"}">
@@ -581,7 +580,93 @@ function xml(res: Response, body: string, status = 200) {
   res.status(status).set("Cache-Control", "public, max-age=3600").type("application/xml").send(body);
 }
 
+export function renderPricesHub(pages: PricePageRecord[]): string {
+  const canonical = `${PRICE_SITE}/prices`;
+  const rows = pages
+    .map((page) => {
+      const shown = rangeText(estimateRange(page));
+      const checked = formatChecked(page.checkedAt);
+      return `<li><a href="/p/${escapeHtml(page.slug)}"><strong>${escapeHtml(page.productName)}</strong></a>${shown ? ` · <span class="est">AI estimate</span> ${escapeHtml(shown)}` : ""} <small>(${escapeHtml(checked)})</small></li>`;
+    })
+    .join("\n");
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recent price checks | SwiftScan</title>
+<meta name="description" content="Recent product price checks from SwiftScan with AI-estimated price ranges and store links.">
+<link rel="canonical" href="${escapeHtml(canonical)}">
+<meta name="robots" content="index,follow">
+<meta name="apple-itunes-app" content="app-id=6823987573">
+<meta name="theme-color" content="#db2777">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--bg:#f8fafc;--fg:#1e293b;--muted:#475569;--card:#fff;--line:#e2e8f0;--brand:#be185d}
+@media(prefers-color-scheme:dark){:root{--bg:#070b19;--fg:#e2e8f0;--muted:#94a3b8;--card:#0b1124;--line:rgba(255,255,255,.09);--brand:#f9a8d4}}
+*{box-sizing:border-box}
+body{margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;line-height:1.6;color:var(--fg);background:var(--bg)}
+.bar{border-bottom:1px solid var(--line);background:var(--card)}
+.bar div{max-width:760px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:900;font-size:20px;letter-spacing:-.02em;color:var(--fg);text-decoration:none}.brand span{color:var(--brand)}
+main{max-width:760px;margin:28px auto 64px;padding:28px 22px 36px;background:var(--card);border:1px solid var(--line);border-radius:24px}
+@media(max-width:800px){main{margin:16px 12px 48px;padding:22px 18px}}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.025em;font-weight:900;margin:0 0 8px}
+a{color:var(--brand)}
+.est{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--brand)}
+.cta{display:inline-block;margin:10px 8px 0 0;padding:14px 18px;border-radius:14px;background:#db2777;color:#fff;font-weight:800;text-decoration:none;font-size:16px}
+.ghost{background:transparent;color:var(--brand);border:2px solid #db2777}
+ul{padding-left:1.1rem;margin-top:20px}li{margin:10px 0}
+small,p.note{color:var(--muted);font-size:14px}
+</style></head><body>
+<header class="bar"><div><a class="brand" href="/">Swift<span>Scan</span></a><a href="/?scan=1">Scanner</a></div></header>
+<main>
+<h1>Recent price checks</h1>
+<p>Estimated price ranges from recent SwiftScan scans. Viewing a stored check never uses AI or your daily scan limit.</p>
+<p><a class="cta" href="/?scan=1">Scan an item</a><a class="cta ghost" href="https://apps.apple.com/app/id6823987573" rel="noopener noreferrer">Get the iPhone app</a></p>
+${pages.length ? `<ul>\n${rows}\n</ul>` : `<p class="note">No public price checks stored yet. Scan an item to publish the first page.</p>`}
+<p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>
+</main>
+</body></html>
+`;
+}
+
 export function registerPricePageRoutes(app: Express) {
+  app.get(["/prices", "/prices/"], async (_req: Request, res: Response) => {
+    const store = getStore();
+    const pages: PricePageRecord[] = [];
+    if (store) {
+      try {
+        const entries = (await listPricePageEntries(store))
+          .sort((a, b) => b.lastmod.localeCompare(a.lastmod) || a.slug.localeCompare(b.slug))
+          .slice(0, 60);
+        const records = await Promise.all(entries.map((e) => store.get<PricePageRecord>(pageKey(e.slug))));
+        for (const raw of records) {
+          if (!raw?.productName) continue;
+          const record: PricePageRecord = { ...raw, pricesAreEstimates: true, links: Array.isArray(raw.links) ? raw.links : [] };
+          if (isIndexable(record)) pages.push(record);
+        }
+      } catch (err: any) {
+        console.warn("Prices hub read failed:", err?.message || err);
+      }
+    }
+    return res.status(200).set("Cache-Control", "public, max-age=600").type("html").send(renderPricesHub(pages));
+  });
+
+  app.get(["/p/:slug/og.png"], async (req: Request, res: Response) => {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,100}$/.test(slug)) return res.status(404).type("text/plain").send("Not found");
+    const store = getStore();
+    if (!store) return res.status(404).type("text/plain").send("Not found");
+    try {
+      const raw = await store.get<PricePageRecord>(pageKey(slug));
+      if (!raw?.productName) return res.status(404).type("text/plain").send("Not found");
+      const page: PricePageRecord = { ...raw, slug, pricesAreEstimates: true, links: Array.isArray(raw.links) ? raw.links : [] };
+      const png = await renderPriceOgPng(page);
+      return res.status(200).set("Cache-Control", "public, max-age=86400").type("image/png").send(png);
+    } catch (err: any) {
+      console.warn("OG card render failed:", err?.message || err);
+      return res.status(500).type("text/plain").send("OG card unavailable");
+    }
+  });
+
   app.get(["/p/:slug", "/p/:slug/"], async (req: Request, res: Response) => {
     const slug = String(req.params.slug || "").trim().toLowerCase();
     if (!/^[a-z0-9-]{2,100}$/.test(slug)) {

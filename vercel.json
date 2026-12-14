@@ -1,7 +1,9 @@
 {
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/p/:slug/og.png", "destination": "/api" },
     { "source": "/p/:slug", "destination": "/api" },
+    { "source": "/prices", "destination": "/api" },
     { "source": "/sitemap.xml", "destination": "/api" },
     { "source": "/sitemap-products-(.*)", "destination": "/api" },
     { "source": "/black-friday", "destination": "/" },
