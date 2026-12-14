@@ -812,6 +812,7 @@ export default function App() {
             onWatchPrice={appConfig?.accounts?.enabled ? () => handleWatchResult(currentScanResult) : undefined}
             salePrefill={salePrefill}
             onSalePrefillUsed={() => setSalePrefill(null)}
+            history={savedItems}
           />
         ) : !isLoading ? (
           /* Landing: hero, how it works, samples, features, Pro */

@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult, type Lens
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +23,8 @@ const PRODUCT_BARCODES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'itf14', 'code128',
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
+  const { compareWith } = useLocalSearchParams<{ compareWith?: string }>();
+  const compareWithId = Array.isArray(compareWith) ? compareWith[0] : compareWith;
   const [permission, requestPermission] = useCameraPermissions();
   // Opening the scanner teaches Siri to suggest "Scan a Price" (Lock Screen, Spotlight, Siri AI).
   useEffect(() => donateToSiri('openScanner'), []);
@@ -66,7 +68,7 @@ export default function ScanScreen() {
       }
     }).catch(() => {});
     try {
-      const out = await run({ barcode: code }, 'barcode', { quietNotFound: true });
+      const out = await run({ barcode: code }, 'barcode', { quietNotFound: true, compareWith: compareWithId });
       if (out.kind === 'notFound') {
         pendingBarcode.current = out.barcode;
         setMissed(out.barcode);
@@ -86,7 +88,11 @@ export default function ScanScreen() {
     try {
       const img = await prepareForScan(uri, width);
       const linkBarcode = pendingBarcode.current ?? undefined;
-      const out = await run({ imageBase64: img.base64, imageBase64Hi: img.hiResBase64, mimeType: img.mimeType, linkBarcode }, 'camera', { thumbnailUrl: img.uri });
+      const out = await run(
+        { imageBase64: img.base64, imageBase64Hi: img.hiResBase64, mimeType: img.mimeType, linkBarcode },
+        'camera',
+        { thumbnailUrl: img.uri, compareWith: compareWithId },
+      );
       if (out.kind === 'found') {
         pendingBarcode.current = null;
         setMissed(null);

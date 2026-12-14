@@ -27,7 +27,8 @@ import {
   User,
   BrainCircuit,
   MapPin,
-  AlertTriangle
+  AlertTriangle,
+  Scale
 } from 'lucide-react';
 import {
   LineChart,
@@ -38,7 +39,7 @@ import {
   Tooltip,
   ResponsiveContainer
 } from 'recharts';
-import { ProductScanResult, ProductQAMessage, CouponSearch } from '../types';
+import { ProductScanResult, ProductQAMessage, CouponSearch, SavedScanItem } from '../types';
 import { findCoupons, findRating, type ProductRating } from '../utils/api';
 import { starFills } from '../utils/stars';
 import { unitPriceLabel } from '../utils/unitPrice';
@@ -52,6 +53,7 @@ import { SaleCheckCard } from './SaleCheckCard';
 import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
 import { PurchaseCard } from './PurchaseCard';
+import { CompareModal } from './CompareModal';
 
 function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
   const fills = starFills(stars);
@@ -94,6 +96,7 @@ interface ProductResultViewProps {
   onWatchPrice?: () => void;
   salePrefill?: { tag: string; was: string } | null;
   onSalePrefillUsed?: () => void;
+  history?: SavedScanItem[];
 }
 
 export const ProductResultView: React.FC<ProductResultViewProps> = ({
@@ -107,9 +110,11 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   onWatchPrice,
   salePrefill,
   onSalePrefillUsed,
+  history = [],
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showCompareModal, setShowCompareModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'ask' | 'proscons' | 'prices' | 'coupons' | 'localStores' | 'reviews' | 'specs'>('overview');
 
   // Product Q&A state
@@ -432,6 +437,16 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
             >
               <Share2 size={15} />
               <span>{copied ? 'Link copied' : 'Share'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCompareModal(true)}
+              className="px-4 min-h-11 rounded-xl bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-sm font-bold whitespace-nowrap transition-colors border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2"
+              title="Compare with another scan"
+            >
+              <Scale size={15} />
+              <span>Compare</span>
             </button>
           </div>
 
@@ -1292,6 +1307,15 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
           if (onOpenSearch) onOpenSearch();
         }}
       />
+
+      {showCompareModal && (
+        <CompareModal
+          current={result}
+          history={history}
+          onClose={() => setShowCompareModal(false)}
+          onScanAnother={onNewScan}
+        />
+      )}
     </div>
   );
 };

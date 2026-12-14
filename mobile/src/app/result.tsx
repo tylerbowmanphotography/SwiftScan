@@ -111,6 +111,15 @@ export default function ResultScreen() {
           <Text style={styles.disclaimer}>Prices are AI estimates, not live quotes. Check the store before you buy.</Text>
         ) : null}
 
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <SecondaryButton
+            title="Compare 2 items"
+            onPress={() => router.push({ pathname: '/compare', params: { aId: item.id } })}
+            style={{ flex: 1, height: 44 }}
+            icon={<Ionicons name="git-compare-outline" size={17} color={colors.textMuted} />}
+          />
+        </View>
+
         {r.verdict || r.summary ? (
           <Card style={{ gap: 10 }}>
             <SectionTitle>Our take</SectionTitle>
