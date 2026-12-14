@@ -49,6 +49,9 @@ import {
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
 
+// Survives a strict-mode remount so ?barcode= / ?q= / ?scan=1 only fires once per page load.
+let consumedPriceLaunch = '';
+
 export default function App() {
   const [isIphoneFrameMode, setIsIphoneFrameMode] = useState(false);
 
@@ -67,6 +70,8 @@ export default function App() {
   const [unidentified, setUnidentified] = useState<UnidentifiedBarcode | null>(null);
   // Last barcode the databases didn't know; sent with the next photo/search so the server learns it.
   const pendingBarcode = useRef<{ code: string; at: number } | null>(null);
+  // Captured during render, before effects strip the query string (Stripe return does that).
+  const launchSearch = useRef(typeof window === 'undefined' ? '' : window.location.search);
   const takePendingBarcode = () => {
     const p = pendingBarcode.current;
     pendingBarcode.current = null; // one follow-up scan only, so it can't attach to an unrelated item later
@@ -440,6 +445,29 @@ export default function App() {
       setIsLoading(false);
     }
   };
+
+  // /?barcode= and /?q= run a normal scan (quota + cache/Gemini). /?scan=1 opens the scanner.
+  // A module flag survives React strict-mode remounting so this doesn't scan twice.
+  useEffect(() => {
+    const search = launchSearch.current;
+    if (!search || consumedPriceLaunch === search) return;
+    const params = new URLSearchParams(search);
+    if (params.has('checkout')) return;
+    const barcode = (params.get('barcode') || '').trim();
+    const q = (params.get('q') || '').trim();
+    const openScan = params.get('scan') === '1';
+    if (!barcode && !q && !openScan) return;
+    consumedPriceLaunch = search;
+    const keep = new URLSearchParams(window.location.search);
+    keep.delete('barcode');
+    keep.delete('q');
+    keep.delete('scan');
+    const next = keep.toString();
+    window.history.replaceState({}, '', window.location.pathname + (next ? `?${next}` : ''));
+    if (barcode) void handleScanBarcode(barcode);
+    else if (q) void handleSearchText(q);
+    else setIsScannerOpen(true);
+  }, []);
 
   const handlePresetScan = async (preset: SampleProductPreset) => {
     setIsLoading(true);
