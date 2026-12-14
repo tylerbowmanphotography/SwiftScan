@@ -1245,6 +1245,26 @@ app.post(["/api/local-stores", "/api/local-stores/"], async (req, res) => {
   return res.json({ success: true, stores: [], mapsUrl: mapsSearchUrl(productName, location) });
 });
 
+// Instant barcode lookup (Redis memory + free open databases only, no AI call, no scan quota).
+app.post(["/api/lookup", "/api/lookup/"], async (req, res) => {
+  if (await blockAuxAi(req, res, "light")) return;
+  const rawBarcode = typeof req.body?.barcode === "string" ? req.body.barcode.trim() : "";
+  const norm = normalizeBarcode(rawBarcode);
+  if (!norm.ok) {
+    return res.status(422).json({
+      success: false,
+      found: false,
+      code: "BARCODE_MISREAD",
+      barcode: rawBarcode,
+      error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode.",
+    });
+  }
+  const outcome = await lookupBarcode(norm.variants);
+  if (!outcome.product) return res.json({ success: true, found: false });
+  const { name, brand, category, imageUrl, source } = outcome.product;
+  return res.json({ success: true, found: true, product: { name, brand, category, imageUrl, source } });
+});
+
 // Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
 registerPricePageRoutes(app);
 
@@ -1254,6 +1274,7 @@ function sendApiNotFound(req: express.Request, res: express.Response) {
     error: `API route not found: ${req.method} ${req.originalUrl || req.url}`,
     availableEndpoints: [
       "/api/health",
+      "/api/lookup",
       "/api/scan",
       "/api/ask",
       "/api/coupons",

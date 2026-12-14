@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/ui';
+import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
 import { normalizeScannedCode } from '../lib/barcode';
 import { donateToSiri } from '../lib/siri';
@@ -35,6 +36,7 @@ export default function ScanScreen() {
   const hasLens = (t: string) => lenses.some((l) => l.deviceType === t);
   const selectedLens = closeUp && hasLens(CLOSE_UP_LENS) ? CLOSE_UP_LENS : hasLens(WIDE_LENS) ? WIDE_LENS : undefined;
   const [preview, setPreview] = useState<string | null>(null);
+  const [lookupPreview, setLookupPreview] = useState<api.BarcodeLookupProduct | null>(null);
   const [status, setStatus] = useState('');
   // Barcode that isn't listed anywhere: shown as a banner, and ignored by the live scanner so it
   // doesn't look the same code up again and again while it's still in view.
@@ -45,6 +47,7 @@ export default function ScanScreen() {
     setTimeout(() => {
       locked.current = false;
       setPreview(null);
+      setLookupPreview(null);
     }, 1500);
 
   const onBarcode = async (res: BarcodeScanningResult) => {
@@ -52,18 +55,32 @@ export default function ScanScreen() {
     if (locked.current || !code) return;
     if (code === missed || code === pendingBarcode.current) return;
     locked.current = true;
+    let active = true;
+    setLookupPreview(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setStatus(`Looking up ${code}…`);
-    const out = await run({ barcode: code }, 'barcode', { quietNotFound: true });
-    if (out.kind === 'notFound') {
-      pendingBarcode.current = out.barcode;
-      setMissed(out.barcode);
+    void api.lookupBarcode(code).then((product) => {
+      if (active && product) {
+        setLookupPreview(product);
+        setStatus(product.name);
+      }
+    }).catch(() => {});
+    try {
+      const out = await run({ barcode: code }, 'barcode', { quietNotFound: true });
+      if (out.kind === 'notFound') {
+        pendingBarcode.current = out.barcode;
+        setMissed(out.barcode);
+      }
+      if (out.kind !== 'found') unlockSoon();
+      else setLookupPreview(null);
+    } finally {
+      active = false;
     }
-    if (out.kind !== 'found') unlockSoon();
   };
 
   const scanPhoto = async (uri: string, width?: number) => {
     locked.current = true;
+    setLookupPreview(null);
     setPreview(uri);
     setStatus('Identifying your item…');
     try {
@@ -221,9 +238,15 @@ export default function ScanScreen() {
       {busy ? (
         <View style={[StyleSheet.absoluteFill, styles.center, styles.busy]}>
           <View style={styles.busyCard}>
-            <ActivityIndicator size="large" color={colors.pink400} />
+            {lookupPreview?.imageUrl ? (
+              <Image source={{ uri: lookupPreview.imageUrl }} style={styles.busyThumb} contentFit="cover" />
+            ) : (
+              <ActivityIndicator size="large" color={colors.pink400} />
+            )}
             <Text style={styles.busyTitle}>{status || 'Checking prices…'}</Text>
-            <Text style={styles.busySub}>Estimating fair price and deals. This can take a few seconds.</Text>
+            <Text style={styles.busySub}>
+              {lookupPreview ? 'Finding the price…' : 'Estimating fair price and deals. This can take a few seconds.'}
+            </Text>
           </View>
         </View>
       ) : null}
@@ -260,6 +283,7 @@ const styles = StyleSheet.create({
   missDismiss: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
   busy: { backgroundColor: 'rgba(7,11,25,0.72)' },
   busyCard: { backgroundColor: colors.ink900, borderRadius: 24, padding: 26, alignItems: 'center', marginHorizontal: 40, borderWidth: 1, borderColor: colors.line },
+  busyThumb: { width: 64, height: 64, borderRadius: 14, backgroundColor: '#fff' },
   busyTitle: { color: colors.text, fontSize: 17, fontWeight: '700', marginTop: 14, textAlign: 'center' },
   busySub: { color: colors.textMuted, fontSize: 14, marginTop: 6, textAlign: 'center' },
 });

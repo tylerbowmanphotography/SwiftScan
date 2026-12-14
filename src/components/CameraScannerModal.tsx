@@ -4,12 +4,19 @@ import { motion, AnimatePresence } from 'motion/react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { DecodeHintType } from '@zxing/library';
 
+export interface LookupPreview {
+  name: string;
+  brand?: string;
+  imageUrl?: string;
+}
+
 interface CameraScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCaptureImage: (base64Image: string) => void;
   onScanBarcode: (code: string) => void;
   isLoading: boolean;
+  lookupPreview?: LookupPreview | null;
 }
 
 export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
@@ -18,6 +25,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   onCaptureImage,
   onScanBarcode,
   isLoading,
+  lookupPreview,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -513,14 +521,24 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                   className="absolute left-0 right-0 h-1.5 bg-gradient-to-r from-transparent via-pink-400 to-transparent shadow-[0_0_35px_12px_color-mix(in_srgb,var(--color-pink-500)_50%,transparent)] z-10"
                 />
                 
-                <div className="relative w-16 h-16 mb-4 z-20">
-                  <div className="absolute inset-0 rounded-full border-4 border-pink-500/20" />
-                  <div className="absolute inset-0 rounded-full border-4 border-pink-500 border-t-transparent animate-spin" />
-                  <Sparkles className="absolute inset-0 m-auto text-pink-400 animate-pulse" size={24} />
-                </div>
-                <h4 className="text-base font-bold text-white z-20">Identifying Product with AI...</h4>
+                {lookupPreview?.imageUrl ? (
+                  <img
+                    src={lookupPreview.imageUrl}
+                    alt={lookupPreview.name}
+                    className="w-16 h-16 rounded-2xl object-cover mb-4 z-20 border border-white/20 shadow-lg bg-white"
+                  />
+                ) : (
+                  <div className="relative w-16 h-16 mb-4 z-20">
+                    <div className="absolute inset-0 rounded-full border-4 border-pink-500/20" />
+                    <div className="absolute inset-0 rounded-full border-4 border-pink-500 border-t-transparent animate-spin" />
+                    <Sparkles className="absolute inset-0 m-auto text-pink-400 animate-pulse" size={24} />
+                  </div>
+                )}
+                <h4 className="text-base font-bold text-white z-20 max-w-xs">
+                  {lookupPreview ? lookupPreview.name : 'Identifying Product with AI...'}
+                </h4>
                 <p className="text-xs text-zinc-300 mt-1 z-20 max-w-xs">
-                  Identifying the product and estimating prices
+                  {lookupPreview ? 'Finding the price…' : 'Identifying the product and estimating prices'}
                 </p>
               </div>
             )}

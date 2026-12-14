@@ -17,7 +17,7 @@ import { BlackFridayLanding, SalePrefill } from './components/BlackFridayLanding
 import { DealsPage } from './components/DealsPage';
 import { SharedGiftList } from './components/SharedGiftList';
 import { decodeShare } from './utils/giftList';
-import { CameraScannerModal } from './components/CameraScannerModal';
+import { CameraScannerModal, type LookupPreview } from './components/CameraScannerModal';
 import { ProductResultView } from './components/ProductResultView';
 import { ScanHistoryDrawer } from './components/ScanHistoryDrawer';
 import { ManualSearchModal } from './components/ManualSearchModal';
@@ -54,6 +54,7 @@ export default function App() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [lookupPreview, setLookupPreview] = useState<LookupPreview | null>(null);
   const [errorMessage, setRawError] = useState<string | null>(null);
   const setErrorMessage = (message: string | null) => setRawError(message == null || message === '' ? null : toPublicError(message));
   const errorRef = useRef<HTMLDivElement>(null);
@@ -266,6 +267,7 @@ export default function App() {
    */
   const handleScanImage = async (rawBase64Data: string) => {
     setIsLoading(true);
+    setLookupPreview(null);
     setErrorMessage(null);
 
     try {
@@ -328,6 +330,7 @@ export default function App() {
    */
   const handleSearchText = async (textQuery: string) => {
     setIsLoading(true);
+    setLookupPreview(null);
     setErrorMessage(null);
     setLastCapturedImage(undefined);
 
@@ -383,15 +386,30 @@ export default function App() {
    */
   const handleScanBarcode = async (barcode: string) => {
     setIsLoading(true);
+    setLookupPreview(null);
     setErrorMessage(null);
     setUnidentified(null);
     setLastCapturedImage(undefined);
+    let active = true;
 
     try {
       // 1. Input Validation
       const cleanCode = validateBarcode(barcode);
 
-      // 2. Send API Request
+      // 2. Fire instant barcode DB preview in parallel with the full priced scan
+      fetch('/api/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ barcode: cleanCode }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && d?.success && d.found && d.product?.name) {
+            setLookupPreview({ name: d.product.name, brand: d.product.brand, imageUrl: d.product.imageUrl });
+          }
+        })
+        .catch(() => {});
+
       const res = await scanFetch({ barcode: cleanCode });
 
       // 3. Response Handling
@@ -444,7 +462,9 @@ export default function App() {
       setErrorMessage(err?.message || `Barcode ${barcode} lookup failed.`);
       setIsScannerOpen(false);
     } finally {
+      active = false;
       setIsLoading(false);
+      setLookupPreview(null);
     }
   };
 
@@ -501,6 +521,7 @@ export default function App() {
 
   const handleCorrectScan = async (correctName: string) => {
     setIsLoading(true);
+    setLookupPreview(null);
     setErrorMessage(null);
 
     try {
@@ -752,15 +773,27 @@ export default function App() {
         {/* Global Loading Overlay */}
         {isLoading && (
           <div role="status" aria-live="polite" className="ss-card rounded-3xl p-10 sm:p-14 text-center space-y-6">
-            <div className="relative w-24 h-24 mx-auto">
-              <div className="absolute inset-0 rounded-full border-4 border-pink-100 dark:border-pink-500/20" />
-              <div className="absolute inset-0 rounded-full border-4 border-pink-500 border-t-transparent animate-spin" />
-              <Sparkles className="absolute inset-0 m-auto text-pink-600 dark:text-pink-300 animate-pulse" size={30} aria-hidden />
-            </div>
+            {lookupPreview?.imageUrl ? (
+              <img
+                src={lookupPreview.imageUrl}
+                alt={lookupPreview.name}
+                className="w-24 h-24 mx-auto rounded-2xl object-cover border border-slate-200 dark:border-white/10 bg-white"
+              />
+            ) : (
+              <div className="relative w-24 h-24 mx-auto">
+                <div className="absolute inset-0 rounded-full border-4 border-pink-100 dark:border-pink-500/20" />
+                <div className="absolute inset-0 rounded-full border-4 border-pink-500 border-t-transparent animate-spin" />
+                <Sparkles className="absolute inset-0 m-auto text-pink-600 dark:text-pink-300 animate-pulse" size={30} aria-hidden />
+              </div>
+            )}
             <div className="space-y-2">
-              <h3 className="text-xl font-black text-slate-900 dark:text-white">Analyzing product and market pricing&hellip;</h3>
+              <h3 className="text-xl font-black text-slate-900 dark:text-white">
+                {lookupPreview ? lookupPreview.name : 'Analyzing product and market pricing\u2026'}
+              </h3>
               <p className="text-sm font-medium text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-                Looking up the product and estimating prices. Estimates are not live store prices.
+                {lookupPreview
+                  ? 'Finding the price\u2026 Estimates are not live store prices.'
+                  : 'Looking up the product and estimating prices. Estimates are not live store prices.'}
               </p>
             </div>
           </div>
@@ -982,6 +1015,7 @@ export default function App() {
         onCaptureImage={handleScanImage}
         onScanBarcode={handleScanBarcode}
         isLoading={isLoading}
+        lookupPreview={lookupPreview}
       />
 
       {/* Manual Search Modal */}

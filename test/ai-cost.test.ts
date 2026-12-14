@@ -469,4 +469,41 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     assert.equal(todayStats.ai.avgTokenCostPerScanUsd, 0.001075);
     assert.equal(todayStats.ai.avgTotalCostPerScanUsd, 0.008075);
   });
+
+  test("POST /api/lookup returns remembered barcode without calling a model, validates check digit, and rate limits", async () => {
+    let modelCalls = 0;
+    ai.setAiProvidersForTests({
+      gemini: async () => {
+        modelCalls++;
+        return { text: PRODUCT_JSON, response: {} };
+      },
+      anthropic: async () => {
+        modelCalls++;
+        return PRODUCT_JSON;
+      },
+    });
+    const invalid = await post("/api/lookup", { barcode: "123456789019" });
+    assert.equal(invalid.status, 422);
+    assert.equal(invalid.json.code, "BARCODE_MISREAD");
+
+    await store.set("upcmem:012345678905", {
+      name: "Sony WH-1000XM5",
+      brand: "Sony",
+      category: "Headphones",
+      imageUrl: "https://images.example.com/wh1000.jpg",
+      source: "Open Products Facts",
+    });
+    const found = await post("/api/lookup", { barcode: "012345678905" });
+    assert.equal(found.status, 200, found.text);
+    assert.equal(found.json.success, true);
+    assert.equal(found.json.found, true);
+    assert.equal(found.json.product.name, "Sony WH-1000XM5");
+    assert.equal(found.json.product.imageUrl, "https://images.example.com/wh1000.jpg");
+    assert.equal(modelCalls, 0);
+
+    process.env.AI_AUX_LIGHT_PER_HOUR = "2";
+    const limited = await post("/api/lookup", { barcode: "012345678905" });
+    assert.equal(limited.status, 429);
+    assert.equal(limited.json.success, false);
+  });
 });

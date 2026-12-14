@@ -116,6 +116,22 @@ export async function scan(input: ScanInput): Promise<ScanOutcome> {
   };
 }
 
+export interface BarcodeLookupProduct {
+  name: string;
+  brand?: string;
+  category?: string;
+  imageUrl?: string;
+  source?: string;
+}
+
+export async function lookupBarcode(barcode: string): Promise<BarcodeLookupProduct | null> {
+  const r = await post('/api/lookup', { barcode }, 10000);
+  if (r.ok && r.data?.found && r.data?.product?.name) {
+    return r.data.product as BarcodeLookupProduct;
+  }
+  return null;
+}
+
 export async function autocomplete(query: string): Promise<string[]> {
   const r = await post('/api/autocomplete', { query }, 10000);
   return Array.isArray(r.data?.suggestions) ? r.data.suggestions : [];
