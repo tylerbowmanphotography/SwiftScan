@@ -18,7 +18,6 @@ import {
   Copy,
   Check,
   DollarSign,
-  Sparkles,
   MessageSquare,
   Send,
   Loader2,
@@ -236,28 +235,24 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     switch (rating) {
       case 'STEAL':
         return {
-          bg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400',
-          label: 'Incredible Steal 🔥',
-          gradient: 'from-emerald-500 to-teal-600',
+          bg: 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300',
+          label: 'Steal',
         };
       case 'GOOD_DEAL':
         return {
-          bg: 'bg-pink-500/10 border-pink-500/30 text-pink-700 dark:text-pink-300',
-          label: 'Good Deal 👍',
-          gradient: 'from-pink-600 to-pink-800',
+          bg: 'bg-pink-50 border-pink-200 text-pink-700 dark:bg-pink-500/15 dark:border-pink-500/30 dark:text-pink-300',
+          label: 'Good deal',
         };
       case 'FAIR':
         return {
-          bg: 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400',
-          label: 'Fair Retail Price ⚖️',
-          gradient: 'from-amber-500 to-orange-600',
+          bg: 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300',
+          label: 'Fair price',
         };
       case 'OVERPRICED':
       default:
         return {
-          bg: 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400',
-          label: 'Overpriced / Wait ⏳',
-          gradient: 'from-rose-500 to-red-600',
+          bg: 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-500/15 dark:border-rose-500/30 dark:text-rose-300',
+          label: 'Overpriced',
         };
     }
   };
@@ -324,7 +319,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     <div className="w-full max-w-3xl mx-auto space-y-6 pb-24">
       <AdBanner />
       {/* Top Banner Card with Image & Title */}
-      <div className="ss-card rounded-3xl p-6 relative overflow-hidden"><div aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-pink-600 via-pink-400 to-emerald-400" />
+      <div className="ss-card rounded-3xl p-6 relative overflow-hidden">
         <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-center">
           {(capturedImageUrl || ident?.imageUrl) ? (
             <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200 dark:border-slate-700 shadow-inner group">
@@ -553,7 +548,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
                 <span className={`text-[11px] font-bold uppercase tracking-wider block mb-1 ${card.labelClass}`}>
                   {card.label}
                 </span>
-                <span className={`text-base sm:text-xl font-bold ${card.valueClass}`}>
+                <span className={`text-base sm:text-xl font-bold tabular-nums ${card.valueClass}`}>
                   {formatCurrency(card.value)}
                 </span>
               </div>
@@ -568,15 +563,15 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
         )}
 
         {/* VERDICT & ADVICE BANNER */}
-        <div className="p-5 sm:p-6 bg-gradient-to-br from-ink-900 to-pink-950 text-white rounded-2xl shadow-lg ring-1 ring-white/10 space-y-2">
-          <div className="flex items-center gap-2 text-pink-300 text-xs font-extrabold uppercase tracking-widest">
-            <ShieldCheck size={16} />
-            <span>AI Expert Verdict</span>
+        <div className="p-5 sm:p-6 bg-[#f7f6f3] dark:bg-ink-950 border border-stone-200 dark:border-white/10 rounded-2xl space-y-2">
+          <div className="flex items-center gap-2 text-pink-600 dark:text-pink-400 text-xs font-extrabold uppercase tracking-wider">
+            <ShieldCheck size={15} />
+            <span>Price Verdict</span>
           </div>
-          <p className="text-sm sm:text-base font-semibold leading-relaxed text-slate-100">
-            "{result.verdict}"
+          <p className="text-sm sm:text-base font-bold leading-relaxed text-[#141413] dark:text-slate-100">
+            {result.verdict}
           </p>
-          <p className="text-sm text-slate-300 leading-relaxed pt-2 border-t border-white/10">
+          <p className="text-sm text-stone-600 dark:text-slate-300 leading-relaxed pt-2 border-t border-stone-200/80 dark:border-white/10">
             {result.priceAdvice}
           </p>
         </div>
@@ -687,15 +682,10 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
                   <BrainCircuit size={20} />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Google Gemini Product Description</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Deep AI analysis of architecture, build, and user fit</p>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Product Overview</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Summary of build, specs, and typical value</p>
                 </div>
               </div>
-
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 border border-pink-200 dark:border-pink-800 text-xs font-bold shrink-0">
-                <Sparkles size={13} className="text-pink-600 dark:text-pink-400 animate-pulse" />
-                <span>Powered by Gemini 3.6 Flash</span>
-              </span>
             </div>
 
             <div className="prose dark:prose-invert max-w-none text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed space-y-3">
@@ -780,15 +770,10 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
                   <HelpCircle size={22} />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Ask Google Gemini About This Product</h3>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Ask About This Product</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Ask questions regarding compatibility, warranty, performance, or alternatives</p>
                 </div>
               </div>
-
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 border border-pink-200 dark:border-pink-800 text-xs font-bold">
-                <Sparkles size={13} className="text-pink-600 dark:text-pink-400" />
-                <span>Gemini 3.6 Flash</span>
-              </span>
             </div>
 
             {/* SUGGESTED QUICK QUESTIONS */}
@@ -843,9 +828,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
                         }`}
                       >
                         {msg.sender === 'gemini' && (
-                          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-pink-700 dark:text-pink-300 pb-1 mb-1 border-b border-slate-200/60 dark:border-slate-700/60">
-                            <Sparkles size={12} />
-                            <span>Google Gemini AI</span>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-pink-700 dark:text-pink-300 pb-1 mb-1 border-b border-slate-200/60 dark:border-slate-700/60">
+                            <span>SwiftScan Answer</span>
                           </div>
                         )}
                         <p className="whitespace-pre-wrap">{msg.text}</p>
