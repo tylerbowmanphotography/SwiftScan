@@ -4,56 +4,43 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * SwiftScan design tokens.
- * Components use the `pink-*` utility names, so the brand scale lives here once.
- * Primary actions are pink-600 (#db2777). Small text on light or tinted surfaces
- * uses pink-700 (#be185d) so it stays at or above WCAG AA 4.5:1.
- * Change these hex values to recolor the app.
+ * SwiftScan design tokens ("Paper & Ink" with toned-down berry pink).
+ * Components use `pink-*` and `ink-*` utility names, so the brand scale lives here once.
  */
 @theme {
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  --color-pink-50: #fdf2f8;
-  --color-pink-100: #fce7f3;
-  --color-pink-200: #fbcfe8;
-  --color-pink-300: #f9a8d4;
-  --color-pink-400: #f472b6;
-  --color-pink-500: #ec4899;
-  --color-pink-600: #db2777;
-  --color-pink-700: #be185d;
-  --color-pink-800: #9d174d;
-  --color-pink-900: #831843;
-  --color-pink-950: #500724;
+  --color-pink-50: #fdf2f7;
+  --color-pink-100: #fce7f0;
+  --color-pink-200: #f9cfe1;
+  --color-pink-300: #f2a4c5;
+  --color-pink-400: #e56b96;
+  --color-pink-500: #d63c73;
+  --color-pink-600: #be185d;
+  --color-pink-700: #9d174d;
+  --color-pink-800: #831843;
+  --color-pink-900: #6c1537;
+  --color-pink-950: #460922;
 
-  --color-ink-950: #070b19;
-  --color-ink-900: #0b1124;
-  --color-ink-800: #121a33;
+  --color-ink-950: #111214;
+  --color-ink-900: #181a1e;
+  --color-ink-800: #22252b;
 
-  --shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -6px rgba(15, 23, 42, 0.08);
-  --shadow-lift: 0 2px 4px rgba(15, 23, 42, 0.05), 0 18px 40px -12px color-mix(in srgb, var(--color-pink-600) 22%, transparent);
+  --shadow-soft: 0 1px 2px rgba(20, 20, 19, 0.04), 0 4px 12px -2px rgba(20, 20, 19, 0.05);
+  --shadow-lift: 0 2px 6px rgba(20, 20, 19, 0.06), 0 10px 24px -8px rgba(20, 20, 19, 0.12);
 
-  --animate-float: float 6s ease-in-out infinite;
   --animate-scan: scan 2.8s ease-in-out infinite;
-  --animate-rise: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-  --animate-pulse-ring: pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  --animate-rise: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 
-  @keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-8px); }
-  }
   @keyframes scan {
     0%, 100% { top: 10%; opacity: 0; }
     15%, 85% { opacity: 1; }
     50% { top: 86%; }
   }
   @keyframes rise {
-    from { opacity: 0; transform: translateY(14px); }
+    from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes pulse-ring {
-    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-pink-600) 50%, transparent); }
-    80%, 100% { box-shadow: 0 0 0 18px color-mix(in srgb, var(--color-pink-600) 0%, transparent); }
   }
 }
 
@@ -63,13 +50,9 @@
     scroll-behavior: smooth;
   }
   body {
-    @apply bg-slate-50 text-slate-900 dark:bg-ink-950 dark:text-slate-100 antialiased selection:bg-pink-600 selection:text-white min-h-screen;
+    @apply bg-[#f7f6f3] text-[#141413] dark:bg-ink-950 dark:text-slate-100 antialiased selection:bg-pink-600 selection:text-white min-h-screen;
     font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    background-image:
-      radial-gradient(60rem 28rem at 85% -10%, color-mix(in srgb, var(--color-pink-600) 10%, transparent), transparent 60%),
-      radial-gradient(40rem 24rem at -10% 10%, rgba(16, 185, 129, 0.06), transparent 60%);
-    background-attachment: fixed;
   }
   /* 16px form controls so iOS Safari does not zoom the page when a field is focused */
   input, textarea, select {
@@ -85,52 +68,42 @@
 }
 
 @layer components {
-  /* Cards with soft shadows, light and dark */
+  /* Crisp flat paper cards with hairline borders */
   .ss-card {
-    @apply bg-white dark:bg-ink-900/90 border border-slate-200/80 dark:border-white/[0.07] shadow-soft;
+    @apply bg-white dark:bg-ink-900 border border-stone-200/90 dark:border-white/10 shadow-soft;
   }
   .ss-card-hover {
-    @apply transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift hover:border-pink-500/40;
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lift hover:border-stone-300 dark:hover:border-white/20;
   }
   .ss-eyebrow {
-    @apply text-[11px] font-extrabold uppercase tracking-[0.16em] text-pink-700 dark:text-pink-300;
+    @apply text-[11px] font-extrabold uppercase tracking-[0.14em] text-pink-600 dark:text-pink-400;
   }
   .ss-btn-primary {
-    @apply inline-flex items-center justify-center gap-2.5 rounded-2xl text-white font-extrabold
-           shadow-lg shadow-pink-600/30 transition-all duration-200
-           hover:shadow-pink-700/40 hover:brightness-95 active:scale-[0.97]
+    @apply inline-flex items-center justify-center gap-2.5 rounded-2xl bg-pink-600 hover:bg-pink-700 text-white font-bold
+           shadow-sm transition-colors duration-150 active:scale-[0.98]
            disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100;
-    background-image: linear-gradient(135deg, var(--color-pink-600), var(--color-pink-800));
   }
   .ss-btn-secondary {
-    @apply inline-flex items-center justify-center gap-2.5 rounded-2xl font-bold transition-all duration-200 active:scale-[0.97]
-           bg-white text-slate-800 border border-slate-200 hover:border-slate-300 hover:bg-slate-50
+    @apply inline-flex items-center justify-center gap-2.5 rounded-2xl font-bold transition-colors duration-150 active:scale-[0.98]
+           bg-white text-[#141413] border border-stone-200 hover:border-stone-300 hover:bg-stone-50
            dark:bg-white/[0.06] dark:text-slate-100 dark:border-white/10 dark:hover:bg-white/10;
   }
   .ss-icon-btn {
-    @apply relative inline-flex items-center justify-center h-11 w-11 rounded-xl transition-all
-           bg-white text-slate-700 border border-slate-200 hover:bg-slate-100
+    @apply relative inline-flex items-center justify-center h-11 w-11 rounded-xl transition-colors
+           bg-white text-[#141413] border border-stone-200 hover:bg-stone-100
            dark:bg-white/[0.06] dark:text-slate-200 dark:border-white/10 dark:hover:bg-white/10 active:scale-95;
   }
-  .ss-gradient-text {
-    background-image: linear-gradient(100deg, var(--color-pink-300), #6ee7b7 90%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
+  .ss-gradient-text,
   .ss-gradient-text-light {
-    background-image: linear-gradient(100deg, var(--color-pink-600), #047857 90%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    @apply text-pink-600 dark:text-pink-400;
   }
 }
 
 /* Custom Scrollbar Styling */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-pink-600) 30%, transparent); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-pink-600) 60%, transparent); }
+::-webkit-scrollbar-thumb { background: rgba(120, 113, 108, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(120, 113, 108, 0.6); }
 
 /* Utility for hiding scrollbar when needed */
 .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }

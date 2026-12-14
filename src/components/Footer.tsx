@@ -6,11 +6,11 @@ import { STORE_PAGES } from '../data/stores';
 export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
   const hasAmazon = !!affiliate.amazonTag;
   return (
-    <footer className="mt-16 border-t border-slate-200/80 bg-white/60 pb-32 pt-10 dark:border-white/[0.07] dark:bg-ink-900/40 sm:pb-12">
+    <footer className="mt-16 border-t border-stone-200/80 bg-white/70 pb-32 pt-10 dark:border-white/10 dark:bg-ink-900/50 sm:pb-12">
       <div className="mx-auto max-w-6xl space-y-6 px-4 sm:px-6">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-pink-600 to-pink-800 text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-pink-600 text-white">
               <ScanBarcode size={19} aria-hidden />
             </span>
             <div>
@@ -36,7 +36,7 @@ export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
           ))}
         </nav>
 
-        <div className="space-y-1.5 border-t border-slate-200/80 pt-5 text-xs leading-relaxed text-slate-600 dark:border-white/[0.07] dark:text-slate-400">
+        <div className="space-y-1.5 border-t border-stone-200/80 pt-5 text-xs leading-relaxed text-slate-600 dark:border-white/10 dark:text-slate-400">
           {hasAmazon && (
             <p className="font-semibold">As an Amazon Associate I earn from qualifying purchases.</p>
           )}

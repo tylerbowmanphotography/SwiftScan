@@ -31,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   const onDeals = path === '/deals' || path.startsWith('/deals/');
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/70 dark:border-white/[0.07] dark:bg-ink-950/75">
+    <header className="sticky top-0 z-40 border-b border-stone-200/80 bg-[#f7f6f3]/90 backdrop-blur-xl supports-[backdrop-filter]:bg-[#f7f6f3]/80 dark:border-white/10 dark:bg-ink-950/85">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
         {/* Brand. On marketing routes this goes home; on / it scrolls to the top. */}
         <a
@@ -45,8 +45,8 @@ export const Header: React.FC<HeaderProps> = ({
           className="group flex shrink-0 items-center gap-2.5"
           aria-label="SwiftScan home"
         >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-pink-600 to-pink-800 text-white shadow-lg shadow-pink-600/30 transition-transform group-hover:scale-105">
-            <ScanBarcode size={22} aria-hidden />
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-pink-600 text-white transition-transform group-hover:scale-105">
+            <ScanBarcode size={21} aria-hidden />
           </span>
           <span className="hidden text-xl font-black tracking-tight text-slate-900 min-[420px]:inline dark:text-white">
             Swift<span className="text-pink-600 dark:text-pink-400">Scan</span>
