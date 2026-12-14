@@ -27,12 +27,23 @@ import {
   GeminiNotConfiguredError,
   aiProviderHooks,
   anthropicApiKey,
+  anthropicModel,
   callAnthropic,
+  callAnthropicDetailed,
   extractAndParseJSON,
   geminiDeadline,
   redactSecrets,
   runAiFallback,
 } from "./server/ai";
+import {
+  adminCompareToken,
+  bearerMatches,
+  compareFailure,
+  estimatedCostUsd,
+  takeCompareSlot,
+  usageFromGeminiResponse,
+  type ProviderCompareResult,
+} from "./server/compare";
 
 dotenv.config();
 
@@ -99,7 +110,7 @@ async function generateWithFallback(
 async function generateWithFallbackRaw(
   params: { contents: any; config?: any },
   opts: { deadline?: number; perModelMs?: number; purpose?: string; accept?: (text: string) => void } = {},
-): Promise<{ text: string; response: any }> {
+): Promise<{ text: string; response: any; model: string }> {
   // Fail once, before spending the model loop, when Gemini itself is not configured.
   if (!aiProviderHooks()?.gemini) getGeminiClient();
   const deadline = opts.deadline ?? Date.now() + AI_BUDGET_MS;
@@ -120,7 +131,10 @@ async function generateWithFallbackRaw(
       let response: any;
       const hooks = aiProviderHooks();
       if (hooks?.gemini) {
-        response = await hooks.gemini(model, params, abortSignal);
+        const wrapped = await hooks.gemini(model, params, abortSignal);
+        // Tests return { text, response } where response is the raw model payload (usage, grounding).
+        response = wrapped?.response ?? wrapped;
+        if (wrapped && typeof wrapped.text === "string") response = { ...response, text: wrapped.text };
       } else {
         const ai = getGeminiClient();
         try {
@@ -148,7 +162,7 @@ async function generateWithFallbackRaw(
           }
         }
         if (opts.purpose) console.log(`AI provider=gemini purpose=${opts.purpose}`);
-        return { text, response };
+        return { text, response, model };
       }
       lastErr = new Error(`Model ${model} returned an empty response`);
     } catch (err: any) {
@@ -427,7 +441,7 @@ async function recordPriceHistory(productKey: string, r: { goodPrice?: number; g
   }
 }
 
-async function lookupBarcode(variants: string[]): Promise<BarcodeLookupOutcome> {
+async function lookupBarcode(variants: string[], opts: { persist?: boolean } = {}): Promise<BarcodeLookupOutcome> {
   const errors: string[] = [];
   const sources: { label: string; run: (code: string) => Promise<BarcodeProduct | null> }[] = [
     { label: "Open Food Facts", run: (c) => lookupOpenFactsFamily("world.openfoodfacts.org", "Open Food Facts", c) },
@@ -464,7 +478,7 @@ async function lookupBarcode(variants: string[]): Promise<BarcodeLookupOutcome> 
   // Open Library. UPCitemdb only allows ~100 lookups a day, so it is saved for the misses.
   const hits = await Promise.all(sources.slice(0, 5).map(runSource));
   const hit = hits.find((h) => !!h) || (await runSource(sources[5])) || null;
-  if (hit) await rememberBarcode(variants[0], hit, hit.source);
+  if (hit && opts.persist !== false) await rememberBarcode(variants[0], hit, hit.source);
   return { product: hit, incomplete: errors.length > 0, errors };
 }
 
@@ -639,6 +653,86 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
 registerAlertRoutes(app, estimateCurrentPrice, (name, brand) => findCouponsForAlert(name, brand));
 registerPushRoutes(app);
 
+function readScanImage(imageBase64: unknown, mimeType: unknown):
+  | { ok: true; hasPhoto: false }
+  | { ok: true; hasPhoto: true; cleanBase64: string; detectedMimeType: string }
+  | { ok: false; status: number; body: { success: false; error: string } } {
+  if (!imageBase64) return { ok: true, hasPhoto: false };
+  if (typeof imageBase64 !== "string") {
+    return { ok: false, status: 400, body: { success: false, error: "Invalid image format: Image payload must be a base64 encoded string." } };
+  }
+  let cleanBase64 = imageBase64;
+  let detectedMimeType = typeof mimeType === "string" && mimeType ? mimeType : "image/jpeg";
+  if (imageBase64.includes(",")) {
+    const parts = imageBase64.split(",");
+    const header = parts[0];
+    cleanBase64 = parts[1] || "";
+    const mimeMatch = header.match(/^data:([^;]+);base64/);
+    if (mimeMatch && mimeMatch[1]) detectedMimeType = mimeMatch[1];
+  }
+  cleanBase64 = cleanBase64.replace(/\s/g, "");
+  if (cleanBase64.length < 50) {
+    return { ok: false, status: 400, body: { success: false, error: "Invalid image data: The image data is too small or truncated." } };
+  }
+  return { ok: true, hasPhoto: true, cleanBase64, detectedMimeType };
+}
+
+function buildScanInstruction(args: {
+  correctionHint?: string;
+  hasPhoto: boolean;
+  groundTruth: BarcodeProduct | null;
+  normalizedCode: string | null;
+  textQuery?: string;
+}): string {
+  const { correctionHint, hasPhoto, groundTruth, normalizedCode, textQuery } = args;
+  if (correctionHint) {
+    return `The user says the product is: '${correctionHint}'.
+Analyze that exact product ('${correctionHint}'). Return productName as '${correctionHint}' or its official full model name.`;
+  }
+  if (hasPhoto) {
+    return `EXAMINE THE PROVIDED PRODUCT PHOTO VERY CAREFULLY.
+Read all visible text, brand logos, model numbers, packaging details, tags and labels.
+Identify the EXACT, SPECIFIC product shown. If you cannot read enough to be sure, say so in the summary and set a LOW confidence (below 0.5). Never invent a brand or model that is not visible.`;
+  }
+  if (groundTruth) {
+    return `The product has ALREADY been identified from its barcode (source: ${groundTruth.source}), UPC ${normalizedCode}:
+- Title: ${groundTruth.name}
+- Brand: ${groundTruth.brand || "(not listed)"}
+- Category: ${groundTruth.category || "(not listed)"}
+This identification is GROUND TRUTH. You MUST NOT change, rename, second-guess or substitute the product. Use the title above verbatim as productName. Use web search if available to find realistic current US pricing and a short summary for THIS product only.`;
+  }
+  return `Analyze product search query: '${textQuery}'. Identify the most likely matching product, its official MSRP, a fair deal price, and typical retail prices.`;
+}
+
+function buildScanPrompt(instruction: string): string {
+  return `${instruction}
+
+Return ONLY a valid JSON object (no markdown) with this exact structure:
+{
+  "productName": "Full Official Product Name",
+  "brand": "Brand Name",
+  "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
+  "confidence": 0.5,
+  "summary": "2-3 sentence factual summary of what this item is and who it is for.",
+  "msrp": 29.99,
+  "goodPrice": 24.99,
+  "greatDealPrice": 19.99,
+  "priceRating": "GOOD_DEAL",
+  "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
+  "pros": ["short pro"],
+  "cons": ["short con"],
+  "keySpecs": [{"label": "Size / Type", "value": "value"}],
+  "priceComparison": [
+    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
+  ],
+  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
+  "verdict": "One-line buying verdict.",
+  "geminiDescription": "A few sentences of factual detail about the product."
+}
+
+Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+}
+
 // Main Product Scan API endpoint
 app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   const startedAt = Date.now();
@@ -654,46 +748,15 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
     });
   }
 
-  // Validate and sanitize image data if present
-  let cleanBase64 = "";
-  let detectedMimeType = mimeType || "image/jpeg";
-
-  if (imageBase64) {
-    if (typeof imageBase64 !== "string") {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid image format: Image payload must be a base64 encoded string.",
-      });
-    }
-    
-    // Extract MIME type and pure base64 characters
-    if (imageBase64.includes(",")) {
-      const parts = imageBase64.split(",");
-      const header = parts[0];
-      cleanBase64 = parts[1] || "";
-      const mimeMatch = header.match(/^data:([^;]+);base64/);
-      if (mimeMatch && mimeMatch[1]) {
-        detectedMimeType = mimeMatch[1];
-      }
-    } else {
-      cleanBase64 = imageBase64;
-    }
-
-    // Sanitize whitespace and linebreaks
-    cleanBase64 = cleanBase64.replace(/\s/g, "");
-
-    if (cleanBase64.length < 50) {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid image data: The image data is too small or truncated.",
-      });
-    }
-  }
+  const image = readScanImage(imageBase64, mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  const cleanBase64 = image.hasPhoto ? image.cleanBase64 : "";
+  const detectedMimeType = image.hasPhoto ? image.detectedMimeType : (mimeType || "image/jpeg");
+  const hasPhoto = image.hasPhoto;
 
   // ---- 1. Work out what we're identifying -------------------------------------------------
   // A barcode may arrive explicitly, or as an all-digit search query.
   const rawBarcode = barcode ? String(barcode).trim() : (textQuery && /^\d{8,14}$/.test(String(textQuery).trim()) ? String(textQuery).trim() : null);
-  const hasPhoto = !!imageBase64;
 
   let groundTruth: BarcodeProduct | null = null;
   let normalizedCode: string | null = null;
@@ -755,51 +818,13 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   };
 
   // ---- 3. Build the prompt: DB result is ground truth, AI only enriches ---------------------
-  let promptInstruction = "";
-  if (correctionHint) {
-    promptInstruction = `The user says the product is: '${correctionHint}'.
-Analyze that exact product ('${correctionHint}'). Return productName as '${correctionHint}' or its official full model name.`;
-  } else if (hasPhoto) {
-    promptInstruction = `EXAMINE THE PROVIDED PRODUCT PHOTO VERY CAREFULLY.
-Read all visible text, brand logos, model numbers, packaging details, tags and labels.
-Identify the EXACT, SPECIFIC product shown. If you cannot read enough to be sure, say so in the summary and set a LOW confidence (below 0.5). Never invent a brand or model that is not visible.`;
-  } else if (groundTruth) {
-    promptInstruction = `The product has ALREADY been identified from its barcode (source: ${groundTruth.source}), UPC ${normalizedCode}:
-- Title: ${groundTruth.name}
-- Brand: ${groundTruth.brand || "(not listed)"}
-- Category: ${groundTruth.category || "(not listed)"}
-This identification is GROUND TRUTH. You MUST NOT change, rename, second-guess or substitute the product. Use the title above verbatim as productName. Use web search if available to find realistic current US pricing and a short summary for THIS product only.`;
-  } else {
-    promptInstruction = `Analyze product search query: '${textQuery}'. Identify the most likely matching product, its official MSRP, a fair deal price, and typical retail prices.`;
-  }
-
-  const promptText = `${promptInstruction}
-
-Return ONLY a valid JSON object (no markdown) with this exact structure:
-{
-  "productName": "Full Official Product Name",
-  "brand": "Brand Name",
-  "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
-  "confidence": 0.5,
-  "summary": "2-3 sentence factual summary of what this item is and who it is for.",
-  "msrp": 29.99,
-  "goodPrice": 24.99,
-  "greatDealPrice": 19.99,
-  "priceRating": "GOOD_DEAL",
-  "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
-  "pros": ["short pro"],
-  "cons": ["short con"],
-  "keySpecs": [{"label": "Size / Type", "value": "value"}],
-  "priceComparison": [
-    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
-  ],
-  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
-  "verdict": "One-line buying verdict.",
-  "geminiDescription": "A few sentences of factual detail about the product."
-}
-
-Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
-
+  const promptText = buildScanPrompt(buildScanInstruction({
+    correctionHint,
+    hasPhoto,
+    groundTruth,
+    normalizedCode,
+    textQuery,
+  }));
   const queryTerm = correctionHint || groundTruth?.name || textQuery || "Scanned Item";
 
   // Repeat lookups of the same barcode or search are answered from a short-lived cache
@@ -1199,8 +1224,7 @@ function getDefaultLocalStores(productName: string) {
   ];
 }
 
-// Explicit 404 handler for unknown /api routes
-app.all("/api/*", (req, res) => {
+function sendApiNotFound(req: express.Request, res: express.Response) {
   res.status(404).json({
     success: false,
     error: `API route not found: ${req.method} ${req.originalUrl || req.url}`,
@@ -1218,6 +1242,146 @@ app.all("/api/*", (req, res) => {
       "/api/auth/verify",
     ],
   });
+}
+
+const COMPARE_BUDGET_MS = 45_000;
+
+function finishCompare(
+  provider: "gemini" | "anthropic",
+  model: string,
+  started: number,
+  inputTokens: number | null,
+  outputTokens: number | null,
+  result: unknown,
+): ProviderCompareResult {
+  return {
+    ok: true,
+    model,
+    latencyMs: Date.now() - started,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd: estimatedCostUsd(provider, model, inputTokens, outputTokens),
+    result,
+    error: null,
+  };
+}
+
+// Admin-only. Hidden (404) unless ADMIN_COMPARE_TOKEN is set and the bearer matches.
+// Does not use scanQuota, and does not read or write the scan cache, price history, or barcode memory.
+app.post(["/api/admin/compare-ai", "/api/admin/compare-ai/"], async (req, res) => {
+  const token = adminCompareToken();
+  if (!token || !bearerMatches(req.header("authorization"), token)) return sendApiNotFound(req, res);
+  if (!takeCompareSlot()) {
+    return res.status(429).json({ success: false, error: "Compare limit reached (30 per hour)." });
+  }
+
+  const { imageBase64, mimeType = "image/jpeg", textQuery, barcode, correctionHint } = req.body || {};
+  if (!imageBase64 && !textQuery && !barcode && !correctionHint) {
+    return res.status(400).json({
+      success: false,
+      error: "Input validation error: Please provide either a photo, barcode, product name, or correction hint.",
+    });
+  }
+  const image = readScanImage(imageBase64, mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+
+  const hasPhoto = image.hasPhoto;
+  const rawBarcode = barcode ? String(barcode).trim() : (textQuery && /^\d{8,14}$/.test(String(textQuery).trim()) ? String(textQuery).trim() : null);
+  let groundTruth: BarcodeProduct | null = null;
+  let normalizedCode: string | null = null;
+  if (rawBarcode && !hasPhoto && !correctionHint) {
+    const norm = normalizeBarcode(rawBarcode);
+    if (!norm.ok) {
+      return res.status(422).json({
+        success: false,
+        found: false,
+        code: "BARCODE_MISREAD",
+        barcode: rawBarcode,
+        error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode.",
+      });
+    }
+    normalizedCode = norm.code;
+    // Read-only: no barcode memory, miss cache, or web-search write.
+    const outcome = await lookupBarcode(norm.variants, { persist: false });
+    groundTruth = outcome.product;
+    if (!groundTruth) {
+      const skipped = "Barcode was not identified, so a scan would not call a model.";
+      return res.json({
+        success: true,
+        gemini: compareFailure(GEMINI_MODELS[0] || "", 0, skipped),
+        claude: compareFailure(anthropicModel(), 0, skipped),
+      });
+    }
+  }
+
+  const identification: Identification = {
+    method: correctionHint ? "correction" : hasPhoto ? "photo" : groundTruth ? "database" : "search",
+    verified: !correctionHint && !hasPhoto && !!groundTruth && groundTruth.source !== WEB_LOOKUP_SOURCE && groundTruth.source !== MEMORY_SOURCE,
+    source: groundTruth?.source,
+    upc: normalizedCode || undefined,
+  };
+  const queryTerm = correctionHint || groundTruth?.name || textQuery || "Scanned Item";
+  const promptText = buildScanPrompt(buildScanInstruction({
+    correctionHint: typeof correctionHint === "string" ? correctionHint : undefined,
+    hasPhoto,
+    groundTruth,
+    normalizedCode,
+    textQuery: typeof textQuery === "string" ? textQuery : undefined,
+  }));
+  const parts: any[] = [];
+  if (image.hasPhoto) parts.push({ inlineData: { mimeType: image.detectedMimeType, data: image.cleanBase64 } });
+  parts.push({ text: promptText });
+  const contents = { parts };
+  const accept = (text: string) => {
+    normalizeProductScanResult(extractAndParseJSON(text), queryTerm, identification, groundTruth);
+  };
+
+  const parseSide = async (
+    provider: "gemini" | "anthropic",
+    run: () => Promise<{ text: string; model: string; inputTokens: number | null; outputTokens: number | null }>,
+  ): Promise<ProviderCompareResult> => {
+    const started = Date.now();
+    const fallbackModel = provider === "gemini" ? (GEMINI_MODELS[0] || "") : anthropicModel();
+    try {
+      const got = await run();
+      const parsed = normalizeProductScanResult(extractAndParseJSON(got.text), queryTerm, identification, groundTruth);
+      return finishCompare(provider, got.model, started, got.inputTokens, got.outputTokens, parsed);
+    } catch (err: any) {
+      return compareFailure(fallbackModel, Date.now() - started, redactSecrets(String(err?.message || err)).slice(0, 300));
+    }
+  };
+
+  // Independent calls, started together. Claude is not a fallback here.
+  const [gemini, claude] = await Promise.all([
+    parseSide("gemini", async () => {
+      const deadline = Date.now() + COMPARE_BUDGET_MS;
+      const runJson = () => generateWithFallbackRaw(
+        { contents, config: { responseMimeType: "application/json" } },
+        { deadline, perModelMs: 20_000, accept, purpose: "compare" },
+      );
+      const raw = SEARCH_GROUNDING
+        ? await generateWithFallbackRaw(
+            { contents, config: { tools: [{ googleSearch: {} }] } },
+            { deadline: Math.min(deadline, Date.now() + 30_000), accept, purpose: "compare" },
+          ).catch(() => runJson())
+        : await runJson();
+      const usage = usageFromGeminiResponse(raw.response);
+      return { text: raw.text, model: raw.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+    }),
+    parseSide("anthropic", async () => {
+      if (!anthropicApiKey() && !aiProviderHooks()?.anthropic) throw new Error("ANTHROPIC_API_KEY is not configured");
+      const detailed = await callAnthropicDetailed(contents, AbortSignal.timeout(COMPARE_BUDGET_MS));
+      accept(detailed.text);
+      return { text: detailed.text, model: anthropicModel(), inputTokens: detailed.inputTokens, outputTokens: detailed.outputTokens };
+    }),
+  ]);
+  console.log(`AI compare gemini=${gemini.ok ? "ok" : "fail"} claude=${claude.ok ? "ok" : "fail"}`);
+  return res.json({ success: true, gemini, claude });
+});
+
+// Explicit 404 handler for unknown /api routes. The compare route is omitted on purpose.
+app.all("/api/*", (req, res) => {
+  sendApiNotFound(req, res);
 });
 
 async function startServer() {

@@ -29,4 +29,8 @@ Claude is a fallback only. It runs when the Gemini call errors, times out, hits 
 
 On Vercel, set `ANTHROPIC_API_KEY` and, only if you want a different model, `ANTHROPIC_MODEL` under Project Settings → Environment Variables for Production (and Preview, if you want the fallback there). Do not commit either value.
 
+### Admin model compare
+
+`ADMIN_COMPARE_TOKEN` is optional and should stay unset. When it is set, `POST /api/admin/compare-ai` with `Authorization: Bearer <token>` runs the same scan prompt through the Gemini model chain and through Claude at the same time, and returns both parsed results with latency, token counts, and an estimated list-price cost. It does not use the free-scan quota and does not write scan results to the database. Without the variable, or with a missing or wrong token, that path responds 404. The limit is 30 comparisons per hour per server instance.
+
 Other optional settings (Stripe, sign-in, price alerts, affiliate tags) are listed in `.env.example`.

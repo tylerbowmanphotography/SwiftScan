@@ -1845,6 +1845,10 @@ function anthropicText(body) {
   const blocks = Array.isArray(body?.content) ? body.content : [];
   return blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
 }
+function finiteToken(value) {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
 async function postAnthropic(body, key, signal, fetchImpl) {
   const res = await fetchImpl(ANTHROPIC_API_URL, {
     method: "POST",
@@ -1871,10 +1875,20 @@ async function postAnthropic(body, key, signal, fetchImpl) {
   }
   const text = anthropicText(json);
   if (!text) throw new Error("Empty AI response text");
-  return text;
+  return {
+    text,
+    inputTokens: finiteToken(json?.usage?.input_tokens),
+    outputTokens: finiteToken(json?.usage?.output_tokens)
+  };
 }
-async function callAnthropic(contents, signal, fetchImpl) {
-  if (!fetchImpl && providerHooks?.anthropic) return providerHooks.anthropic(contents, signal);
+async function callAnthropicDetailed(contents, signal, fetchImpl) {
+  if (!fetchImpl && providerHooks?.anthropic) {
+    const value = await providerHooks.anthropic(contents, signal);
+    if (typeof value === "string") return { text: value, inputTokens: null, outputTokens: null };
+    const text = String(value?.text || "");
+    if (!text.trim()) throw new Error("Empty AI response text");
+    return { text, inputTokens: finiteToken(value?.inputTokens), outputTokens: finiteToken(value?.outputTokens) };
+  }
   const key = anthropicApiKey();
   if (!key) throw new Error("ANTHROPIC_API_KEY is not configured");
   const content = toAnthropicUserContent(contents);
@@ -1894,6 +1908,9 @@ async function callAnthropic(contents, signal, fetchImpl) {
     throw err;
   }
 }
+async function callAnthropic(contents, signal, fetchImpl) {
+  return (await callAnthropicDetailed(contents, signal, fetchImpl)).text;
+}
 function extractAndParseJSON(text) {
   if (!text) throw new Error("Empty AI response text");
   try {
@@ -1909,6 +1926,80 @@ function extractAndParseJSON(text) {
     }
     throw new Error("Could not parse JSON from model response: " + text.slice(0, 100));
   }
+}
+
+// server/compare.ts
+import crypto4 from "crypto";
+var COMPARE_LIMIT_PER_HOUR = 30;
+var HOUR_MS = 36e5;
+var PRICE_CHANGE_MS = Date.UTC(2027, 0, 1);
+var CLAUDE_LONG_PROMPT_TOKENS = 1e5;
+function adminCompareToken() {
+  const v = process.env.ADMIN_COMPARE_TOKEN?.trim();
+  return v || void 0;
+}
+function bearerMatches(authorization, expected) {
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(authorization || "");
+  const provided = match ? match[1] : "";
+  const a = crypto4.createHash("sha256").update(provided, "utf8").digest();
+  const b = crypto4.createHash("sha256").update(expected, "utf8").digest();
+  return crypto4.timingSafeEqual(a, b);
+}
+var compareHits = [];
+function takeCompareSlot(now = Date.now()) {
+  const cutoff = now - HOUR_MS;
+  while (compareHits.length && compareHits[0] <= cutoff) compareHits.shift();
+  if (compareHits.length >= COMPARE_LIMIT_PER_HOUR) return false;
+  compareHits.push(now);
+  return true;
+}
+function finite(value) {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function usageFromGeminiResponse(response) {
+  const u = response?.usageMetadata || response?.usage_metadata;
+  if (!u || typeof u !== "object") return { inputTokens: null, outputTokens: null };
+  const input = finite(u.promptTokenCount ?? u.prompt_token_count);
+  const candidates = finite(u.candidatesTokenCount ?? u.candidates_token_count);
+  const thoughts = finite(u.thoughtsTokenCount ?? u.thoughts_token_count);
+  const output = candidates == null && thoughts == null ? null : (candidates || 0) + (thoughts || 0);
+  return { inputTokens: input, outputTokens: output };
+}
+function pricePerMillion(provider, model, inputTokens, now = /* @__PURE__ */ new Date()) {
+  if (provider === "anthropic") {
+    const long = inputTokens > CLAUDE_LONG_PROMPT_TOKENS;
+    if (model === "claude-haiku-5-5" || model.startsWith("claude-haiku-5")) {
+      return long ? { input: 0.5, output: 2.5 } : { input: 0.1, output: 0.5 };
+    }
+    return null;
+  }
+  const intro = now.getTime() < PRICE_CHANGE_MS;
+  if (model === "gemini-3.8-flash" || model === "gemini-3.6-flash") {
+    return intro ? { input: 0.75, output: 3.75 } : { input: 1.5, output: 7.5 };
+  }
+  if (model === "gemini-3.5-flash-lite") return { input: 0.3, output: 2.5 };
+  if (model === "gemini-3.1-flash-lite") return { input: 0.25, output: 1.5 };
+  return null;
+}
+function estimatedCostUsd(provider, model, inputTokens, outputTokens, now = /* @__PURE__ */ new Date()) {
+  if (inputTokens == null || outputTokens == null) return null;
+  const price = pricePerMillion(provider, model, inputTokens, now);
+  if (!price) return null;
+  const cost = (inputTokens * price.input + outputTokens * price.output) / 1e6;
+  return Number(cost.toFixed(8));
+}
+function compareFailure(model, latencyMs, error) {
+  return {
+    ok: false,
+    model,
+    latencyMs,
+    inputTokens: null,
+    outputTokens: null,
+    estimatedCostUsd: null,
+    result: null,
+    error
+  };
 }
 
 // server.ts
@@ -1969,7 +2060,9 @@ async function generateWithFallbackRaw(params, opts = {}) {
       let response;
       const hooks = aiProviderHooks();
       if (hooks?.gemini) {
-        response = await hooks.gemini(model, params, abortSignal);
+        const wrapped = await hooks.gemini(model, params, abortSignal);
+        response = wrapped?.response ?? wrapped;
+        if (wrapped && typeof wrapped.text === "string") response = { ...response, text: wrapped.text };
       } else {
         const ai = getGeminiClient();
         try {
@@ -1994,7 +2087,7 @@ async function generateWithFallbackRaw(params, opts = {}) {
           }
         }
         if (opts.purpose) console.log(`AI provider=gemini purpose=${opts.purpose}`);
-        return { text, response };
+        return { text, response, model };
       }
       lastErr = new Error(`Model ${model} returned an empty response`);
     } catch (err) {
@@ -2202,7 +2295,7 @@ async function recordPriceHistory(productKey, r) {
     return null;
   }
 }
-async function lookupBarcode(variants) {
+async function lookupBarcode(variants, opts = {}) {
   const errors = [];
   const sources = [
     { label: "Open Food Facts", run: (c) => lookupOpenFactsFamily("world.openfoodfacts.org", "Open Food Facts", c) },
@@ -2230,7 +2323,7 @@ async function lookupBarcode(variants) {
   if (remembered) return { product: remembered, incomplete: false, errors };
   const hits = await Promise.all(sources.slice(0, 5).map(runSource));
   const hit = hits.find((h) => !!h) || await runSource(sources[5]) || null;
-  if (hit) await rememberBarcode(variants[0], hit, hit.source);
+  if (hit && opts.persist !== false) await rememberBarcode(variants[0], hit, hit.source);
   return { product: hit, incomplete: errors.length > 0, errors };
 }
 var WEB_LOOKUP_SOURCE = "Web search";
@@ -2358,6 +2451,74 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
 }
 registerAlertRoutes(app, estimateCurrentPrice, (name, brand) => findCouponsForAlert(name, brand));
 registerPushRoutes(app);
+function readScanImage(imageBase64, mimeType) {
+  if (!imageBase64) return { ok: true, hasPhoto: false };
+  if (typeof imageBase64 !== "string") {
+    return { ok: false, status: 400, body: { success: false, error: "Invalid image format: Image payload must be a base64 encoded string." } };
+  }
+  let cleanBase64 = imageBase64;
+  let detectedMimeType = typeof mimeType === "string" && mimeType ? mimeType : "image/jpeg";
+  if (imageBase64.includes(",")) {
+    const parts = imageBase64.split(",");
+    const header = parts[0];
+    cleanBase64 = parts[1] || "";
+    const mimeMatch = header.match(/^data:([^;]+);base64/);
+    if (mimeMatch && mimeMatch[1]) detectedMimeType = mimeMatch[1];
+  }
+  cleanBase64 = cleanBase64.replace(/\s/g, "");
+  if (cleanBase64.length < 50) {
+    return { ok: false, status: 400, body: { success: false, error: "Invalid image data: The image data is too small or truncated." } };
+  }
+  return { ok: true, hasPhoto: true, cleanBase64, detectedMimeType };
+}
+function buildScanInstruction(args) {
+  const { correctionHint, hasPhoto, groundTruth, normalizedCode, textQuery } = args;
+  if (correctionHint) {
+    return `The user says the product is: '${correctionHint}'.
+Analyze that exact product ('${correctionHint}'). Return productName as '${correctionHint}' or its official full model name.`;
+  }
+  if (hasPhoto) {
+    return `EXAMINE THE PROVIDED PRODUCT PHOTO VERY CAREFULLY.
+Read all visible text, brand logos, model numbers, packaging details, tags and labels.
+Identify the EXACT, SPECIFIC product shown. If you cannot read enough to be sure, say so in the summary and set a LOW confidence (below 0.5). Never invent a brand or model that is not visible.`;
+  }
+  if (groundTruth) {
+    return `The product has ALREADY been identified from its barcode (source: ${groundTruth.source}), UPC ${normalizedCode}:
+- Title: ${groundTruth.name}
+- Brand: ${groundTruth.brand || "(not listed)"}
+- Category: ${groundTruth.category || "(not listed)"}
+This identification is GROUND TRUTH. You MUST NOT change, rename, second-guess or substitute the product. Use the title above verbatim as productName. Use web search if available to find realistic current US pricing and a short summary for THIS product only.`;
+  }
+  return `Analyze product search query: '${textQuery}'. Identify the most likely matching product, its official MSRP, a fair deal price, and typical retail prices.`;
+}
+function buildScanPrompt(instruction) {
+  return `${instruction}
+
+Return ONLY a valid JSON object (no markdown) with this exact structure:
+{
+  "productName": "Full Official Product Name",
+  "brand": "Brand Name",
+  "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
+  "confidence": 0.5,
+  "summary": "2-3 sentence factual summary of what this item is and who it is for.",
+  "msrp": 29.99,
+  "goodPrice": 24.99,
+  "greatDealPrice": 19.99,
+  "priceRating": "GOOD_DEAL",
+  "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
+  "pros": ["short pro"],
+  "cons": ["short con"],
+  "keySpecs": [{"label": "Size / Type", "value": "value"}],
+  "priceComparison": [
+    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
+  ],
+  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
+  "verdict": "One-line buying verdict.",
+  "geminiDescription": "A few sentences of factual detail about the product."
+}
+
+Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+}
 app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
   const startedAt = Date.now();
   const { imageBase64, mimeType = "image/jpeg", textQuery, barcode, correctionHint, linkBarcode } = req.body || {};
@@ -2368,36 +2529,12 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       error: "Input validation error: Please provide either a photo, barcode, product name, or correction hint."
     });
   }
-  let cleanBase64 = "";
-  let detectedMimeType = mimeType || "image/jpeg";
-  if (imageBase64) {
-    if (typeof imageBase64 !== "string") {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid image format: Image payload must be a base64 encoded string."
-      });
-    }
-    if (imageBase64.includes(",")) {
-      const parts = imageBase64.split(",");
-      const header = parts[0];
-      cleanBase64 = parts[1] || "";
-      const mimeMatch = header.match(/^data:([^;]+);base64/);
-      if (mimeMatch && mimeMatch[1]) {
-        detectedMimeType = mimeMatch[1];
-      }
-    } else {
-      cleanBase64 = imageBase64;
-    }
-    cleanBase64 = cleanBase64.replace(/\s/g, "");
-    if (cleanBase64.length < 50) {
-      return res.status(400).json({
-        success: false,
-        error: "Invalid image data: The image data is too small or truncated."
-      });
-    }
-  }
+  const image = readScanImage(imageBase64, mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  const cleanBase64 = image.hasPhoto ? image.cleanBase64 : "";
+  const detectedMimeType = image.hasPhoto ? image.detectedMimeType : mimeType || "image/jpeg";
+  const hasPhoto = image.hasPhoto;
   const rawBarcode = barcode ? String(barcode).trim() : textQuery && /^\d{8,14}$/.test(String(textQuery).trim()) ? String(textQuery).trim() : null;
-  const hasPhoto = !!imageBase64;
   let groundTruth = null;
   let normalizedCode = null;
   if (rawBarcode && !hasPhoto && !correctionHint) {
@@ -2448,49 +2585,13 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
     source: groundTruth?.source,
     upc: normalizedCode || void 0
   };
-  let promptInstruction = "";
-  if (correctionHint) {
-    promptInstruction = `The user says the product is: '${correctionHint}'.
-Analyze that exact product ('${correctionHint}'). Return productName as '${correctionHint}' or its official full model name.`;
-  } else if (hasPhoto) {
-    promptInstruction = `EXAMINE THE PROVIDED PRODUCT PHOTO VERY CAREFULLY.
-Read all visible text, brand logos, model numbers, packaging details, tags and labels.
-Identify the EXACT, SPECIFIC product shown. If you cannot read enough to be sure, say so in the summary and set a LOW confidence (below 0.5). Never invent a brand or model that is not visible.`;
-  } else if (groundTruth) {
-    promptInstruction = `The product has ALREADY been identified from its barcode (source: ${groundTruth.source}), UPC ${normalizedCode}:
-- Title: ${groundTruth.name}
-- Brand: ${groundTruth.brand || "(not listed)"}
-- Category: ${groundTruth.category || "(not listed)"}
-This identification is GROUND TRUTH. You MUST NOT change, rename, second-guess or substitute the product. Use the title above verbatim as productName. Use web search if available to find realistic current US pricing and a short summary for THIS product only.`;
-  } else {
-    promptInstruction = `Analyze product search query: '${textQuery}'. Identify the most likely matching product, its official MSRP, a fair deal price, and typical retail prices.`;
-  }
-  const promptText = `${promptInstruction}
-
-Return ONLY a valid JSON object (no markdown) with this exact structure:
-{
-  "productName": "Full Official Product Name",
-  "brand": "Brand Name",
-  "category": "e.g. Health & Medicine / Headphones / Grocery / Footwear / Books",
-  "confidence": 0.5,
-  "summary": "2-3 sentence factual summary of what this item is and who it is for.",
-  "msrp": 29.99,
-  "goodPrice": 24.99,
-  "greatDealPrice": 19.99,
-  "priceRating": "GOOD_DEAL",
-  "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
-  "pros": ["short pro"],
-  "cons": ["short con"],
-  "keySpecs": [{"label": "Size / Type", "value": "value"}],
-  "priceComparison": [
-    {"retailer": "Retailer Name", "price": 24.99, "inStock": true, "dealTag": "Estimate", "url": "https://www.retailer.com/search?q=product"}
-  ],
-  "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
-  "verdict": "One-line buying verdict.",
-  "geminiDescription": "A few sentences of factual detail about the product."
-}
-
-Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+  const promptText = buildScanPrompt(buildScanInstruction({
+    correctionHint,
+    hasPhoto,
+    groundTruth,
+    normalizedCode,
+    textQuery
+  }));
   const queryTerm = correctionHint || groundTruth?.name || textQuery || "Scanned Item";
   const cacheKey = !hasPhoto && !correctionHint ? `scancache:v1:${normalizedCode ? "b:" + normalizedCode : "q:" + hashShort(String(textQuery || "").trim().toLowerCase(), 32)}` : null;
   const cache = cacheKey ? getStore() : null;
@@ -2838,7 +2939,7 @@ function getDefaultLocalStores(productName) {
     { name: "Walmart Supercenter", address: "500 Commercial Rd", reason: "Competitive in-store pricing and everyday low rates." }
   ];
 }
-app.all("/api/*", (req, res) => {
+function sendApiNotFound(req, res) {
   res.status(404).json({
     success: false,
     error: `API route not found: ${req.method} ${req.originalUrl || req.url}`,
@@ -2856,6 +2957,120 @@ app.all("/api/*", (req, res) => {
       "/api/auth/verify"
     ]
   });
+}
+var COMPARE_BUDGET_MS = 45e3;
+function finishCompare(provider, model, started, inputTokens, outputTokens, result) {
+  return {
+    ok: true,
+    model,
+    latencyMs: Date.now() - started,
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd: estimatedCostUsd(provider, model, inputTokens, outputTokens),
+    result,
+    error: null
+  };
+}
+app.post(["/api/admin/compare-ai", "/api/admin/compare-ai/"], async (req, res) => {
+  const token = adminCompareToken();
+  if (!token || !bearerMatches(req.header("authorization"), token)) return sendApiNotFound(req, res);
+  if (!takeCompareSlot()) {
+    return res.status(429).json({ success: false, error: "Compare limit reached (30 per hour)." });
+  }
+  const { imageBase64, mimeType = "image/jpeg", textQuery, barcode, correctionHint } = req.body || {};
+  if (!imageBase64 && !textQuery && !barcode && !correctionHint) {
+    return res.status(400).json({
+      success: false,
+      error: "Input validation error: Please provide either a photo, barcode, product name, or correction hint."
+    });
+  }
+  const image = readScanImage(imageBase64, mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  const hasPhoto = image.hasPhoto;
+  const rawBarcode = barcode ? String(barcode).trim() : textQuery && /^\d{8,14}$/.test(String(textQuery).trim()) ? String(textQuery).trim() : null;
+  let groundTruth = null;
+  let normalizedCode = null;
+  if (rawBarcode && !hasPhoto && !correctionHint) {
+    const norm = normalizeBarcode(rawBarcode);
+    if (!norm.ok) {
+      return res.status(422).json({
+        success: false,
+        found: false,
+        code: "BARCODE_MISREAD",
+        barcode: rawBarcode,
+        error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode."
+      });
+    }
+    normalizedCode = norm.code;
+    const outcome = await lookupBarcode(norm.variants, { persist: false });
+    groundTruth = outcome.product;
+    if (!groundTruth) {
+      const skipped = "Barcode was not identified, so a scan would not call a model.";
+      return res.json({
+        success: true,
+        gemini: compareFailure(GEMINI_MODELS[0] || "", 0, skipped),
+        claude: compareFailure(anthropicModel(), 0, skipped)
+      });
+    }
+  }
+  const identification = {
+    method: correctionHint ? "correction" : hasPhoto ? "photo" : groundTruth ? "database" : "search",
+    verified: !correctionHint && !hasPhoto && !!groundTruth && groundTruth.source !== WEB_LOOKUP_SOURCE && groundTruth.source !== MEMORY_SOURCE,
+    source: groundTruth?.source,
+    upc: normalizedCode || void 0
+  };
+  const queryTerm = correctionHint || groundTruth?.name || textQuery || "Scanned Item";
+  const promptText = buildScanPrompt(buildScanInstruction({
+    correctionHint: typeof correctionHint === "string" ? correctionHint : void 0,
+    hasPhoto,
+    groundTruth,
+    normalizedCode,
+    textQuery: typeof textQuery === "string" ? textQuery : void 0
+  }));
+  const parts = [];
+  if (image.hasPhoto) parts.push({ inlineData: { mimeType: image.detectedMimeType, data: image.cleanBase64 } });
+  parts.push({ text: promptText });
+  const contents = { parts };
+  const accept = (text) => {
+    normalizeProductScanResult(extractAndParseJSON(text), queryTerm, identification, groundTruth);
+  };
+  const parseSide = async (provider, run) => {
+    const started = Date.now();
+    const fallbackModel = provider === "gemini" ? GEMINI_MODELS[0] || "" : anthropicModel();
+    try {
+      const got = await run();
+      const parsed = normalizeProductScanResult(extractAndParseJSON(got.text), queryTerm, identification, groundTruth);
+      return finishCompare(provider, got.model, started, got.inputTokens, got.outputTokens, parsed);
+    } catch (err) {
+      return compareFailure(fallbackModel, Date.now() - started, redactSecrets(String(err?.message || err)).slice(0, 300));
+    }
+  };
+  const [gemini, claude] = await Promise.all([
+    parseSide("gemini", async () => {
+      const deadline = Date.now() + COMPARE_BUDGET_MS;
+      const runJson = () => generateWithFallbackRaw(
+        { contents, config: { responseMimeType: "application/json" } },
+        { deadline, perModelMs: 2e4, accept, purpose: "compare" }
+      );
+      const raw = SEARCH_GROUNDING ? await generateWithFallbackRaw(
+        { contents, config: { tools: [{ googleSearch: {} }] } },
+        { deadline: Math.min(deadline, Date.now() + 3e4), accept, purpose: "compare" }
+      ).catch(() => runJson()) : await runJson();
+      const usage = usageFromGeminiResponse(raw.response);
+      return { text: raw.text, model: raw.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+    }),
+    parseSide("anthropic", async () => {
+      if (!anthropicApiKey() && !aiProviderHooks()?.anthropic) throw new Error("ANTHROPIC_API_KEY is not configured");
+      const detailed = await callAnthropicDetailed(contents, AbortSignal.timeout(COMPARE_BUDGET_MS));
+      accept(detailed.text);
+      return { text: detailed.text, model: anthropicModel(), inputTokens: detailed.inputTokens, outputTokens: detailed.outputTokens };
+    })
+  ]);
+  console.log(`AI compare gemini=${gemini.ok ? "ok" : "fail"} claude=${claude.ok ? "ok" : "fail"}`);
+  return res.json({ success: true, gemini, claude });
+});
+app.all("/api/*", (req, res) => {
+  sendApiNotFound(req, res);
 });
 async function startServer() {
   for (const name of ["privacy", "terms"]) {
