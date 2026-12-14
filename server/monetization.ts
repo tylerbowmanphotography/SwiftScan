@@ -31,6 +31,8 @@ export function getAffiliateConfig() {
     walmartLinkPrefix: prefix("WALMART_IMPACT_LINK_PREFIX"),
     targetLinkPrefix: prefix("TARGET_IMPACT_LINK_PREFIX"),
     bestBuyLinkPrefix: prefix("BESTBUY_IMPACT_LINK_PREFIX"),
+    // Optional Skimlinks Publisher ID for non-Amazon stores without direct Impact/EPN links
+    skimlinksId: clean(process.env.SKIMLINKS_PUBLISHER_ID),
   };
 }
 
@@ -517,6 +519,7 @@ export function registerMonetizationRoutes(app: Express) {
         walmartLinkPrefix: a.walmartLinkPrefix || null,
         targetLinkPrefix: a.targetLinkPrefix || null,
         bestBuyLinkPrefix: a.bestBuyLinkPrefix || null,
+        skimlinksId: a.skimlinksId || null,
       },
       // comingSoon stays false: with sales off the apps show no upgrade offer at all.
       // price is the live Stripe amount when the lookup works, otherwise null.

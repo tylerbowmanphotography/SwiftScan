@@ -61,6 +61,7 @@ export interface PriceLinkConfig {
   walmartLinkPrefix?: string;
   targetLinkPrefix?: string;
   bestBuyLinkPrefix?: string;
+  skimlinksId?: string;
 }
 
 /** Store coupon pages already listed in sitemap-core.xml. Anchor text on product pages is "check this store". */
@@ -397,6 +398,9 @@ export function decorateStoreUrl(url: string, retailer: string, productName: str
   if (prefix && /^https:\/\//i.test(prefix)) {
     return `${prefix}${prefix.includes("?") ? "&" : "?"}u=${encodeURIComponent(dest)}`;
   }
+  if (cfg.skimlinksId && !hostIs(host, "amazon.com")) {
+    return `https://go.skimresources.com/?id=${encodeURIComponent(cfg.skimlinksId)}&url=${encodeURIComponent(dest)}`;
+  }
   return dest;
 }
 
@@ -600,6 +604,7 @@ export function registerPricePageRoutes(app: Express) {
         walmartLinkPrefix: a.walmartLinkPrefix,
         targetLinkPrefix: a.targetLinkPrefix,
         bestBuyLinkPrefix: a.bestBuyLinkPrefix,
+        skimlinksId: a.skimlinksId,
       });
       const indexable = isIndexable(page);
       return res

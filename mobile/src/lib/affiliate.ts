@@ -8,6 +8,7 @@ export interface AffiliateConfig {
   walmartLinkPrefix?: string | null;
   targetLinkPrefix?: string | null;
   bestBuyLinkPrefix?: string | null;
+  skimlinksId?: string | null;
 }
 
 let config: AffiliateConfig = {};
@@ -18,7 +19,7 @@ export const getAffiliateConfig = () => config;
 
 /** True when at least one affiliate program is configured (links may earn commission). */
 export const hasAffiliateIds = (c: AffiliateConfig = config) =>
-  !!(c.amazonTag || c.ebayCampaignId || c.walmartLinkPrefix || c.targetLinkPrefix || c.bestBuyLinkPrefix);
+  !!(c.amazonTag || c.ebayCampaignId || c.walmartLinkPrefix || c.targetLinkPrefix || c.bestBuyLinkPrefix || c.skimlinksId);
 
 const isHost = (host: string, domain: string) => host === domain || host.endsWith('.' + domain);
 
@@ -63,6 +64,10 @@ export const getAffiliateUrl = (url?: string, retailer?: string, productName?: s
           ? config.bestBuyLinkPrefix
           : null;
     if (prefix) return `${prefix}${prefix.includes('?') ? '&' : '?'}u=${encodeURIComponent(urlObj.toString())}`;
+
+    if (config.skimlinksId && !isHost(host, 'amazon.com')) {
+      return `https://go.skimresources.com/?id=${encodeURIComponent(config.skimlinksId)}&url=${encodeURIComponent(urlObj.toString())}`;
+    }
 
     return urlObj.toString();
   } catch {

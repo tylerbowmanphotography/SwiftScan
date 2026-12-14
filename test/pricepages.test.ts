@@ -306,6 +306,15 @@ test("publishing dedupes slugs, keeps checked dates on cache hits, and the publi
     const cfg = await fetch(base + "/api/config");
     const usage = await cfg.json();
     assert.equal(usage.usage.used, 0);
+
+    const withSkim = renderPricePage(kept!, {
+      now: checkedAt + 60_000,
+      amazonTag: "auburnfamilyn-20",
+      skimlinksId: "99999X11111",
+    });
+    assert.ok(withSkim.includes("https://www.amazon.com/s?k=Sony&amp;tag=auburnfamilyn-20"));
+    assert.ok(withSkim.includes("https://go.skimresources.com/?id=99999X11111&amp;url=https%3A%2F%2Fwww.walmart.com%2Fsearch%3Fq%3DSony"));
+    assert.ok(!withSkim.includes("go.skimresources.com/?id=99999X11111&amp;url=https%3A%2F%2Fwww.amazon.com"));
   } finally {
     setStoreForTests(undefined);
     await new Promise((resolve) => server.close(() => resolve(undefined)));

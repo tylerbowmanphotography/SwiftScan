@@ -806,3 +806,47 @@ test("annual Pro plan: uses STRIPE_ANNUAL_PRICE_ID when set, falls back to month
     else process.env.STRIPE_ANNUAL_PRICE_ID = prevAnnual;
   }
 });
+
+test("Skimlinks affiliate fallback: exposes skimlinksId in /api/config, wraps non-Amazon URLs, never wraps Amazon", async () => {
+  const { setAffiliateConfig, getAffiliateUrl } = await import("../src/utils/affiliate");
+  const prevSkim = process.env.SKIMLINKS_PUBLISHER_ID;
+  const c = new Client();
+  try {
+    delete process.env.SKIMLINKS_PUBLISHER_ID;
+    const unsetCfg = await c.get("/api/config");
+    assert.equal(unsetCfg.status, 200);
+    assert.equal(unsetCfg.json.affiliate.skimlinksId, null);
+
+    setAffiliateConfig({ amazonTag: "tester-20", skimlinksId: null });
+    assert.equal(getAffiliateUrl("https://www.walmart.com/ip/123"), "https://www.walmart.com/ip/123");
+
+    process.env.SKIMLINKS_PUBLISHER_ID = "12345X67890";
+    const setCfg = await c.get("/api/config");
+    assert.equal(setCfg.status, 200);
+    assert.equal(setCfg.json.affiliate.skimlinksId, "12345X67890");
+
+    setAffiliateConfig({ amazonTag: "tester-20", skimlinksId: "12345X67890" });
+    assert.equal(
+      getAffiliateUrl("https://www.walmart.com/ip/123"),
+      "https://go.skimresources.com/?id=12345X67890&url=https%3A%2F%2Fwww.walmart.com%2Fip%2F123",
+    );
+    assert.equal(
+      getAffiliateUrl("https://www.amazon.com/dp/B000?tag=other-20"),
+      "https://www.amazon.com/dp/B000?tag=tester-20",
+    );
+
+    setAffiliateConfig({
+      amazonTag: "tester-20",
+      walmartLinkPrefix: "https://goto.walmart.com/c/1/2/3",
+      skimlinksId: "12345X67890",
+    });
+    assert.equal(
+      getAffiliateUrl("https://www.walmart.com/ip/123"),
+      "https://goto.walmart.com/c/1/2/3?u=https%3A%2F%2Fwww.walmart.com%2Fip%2F123",
+    );
+  } finally {
+    setAffiliateConfig({});
+    if (prevSkim === undefined) delete process.env.SKIMLINKS_PUBLISHER_ID;
+    else process.env.SKIMLINKS_PUBLISHER_ID = prevSkim;
+  }
+});
