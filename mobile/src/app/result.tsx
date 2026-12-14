@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
   storeName: { color: colors.text, fontSize: 16, fontWeight: '700' },
   storePrice: { color: colors.text, fontSize: 17, fontWeight: '800', fontVariant: ['tabular-nums'] },
   track: { height: 10, borderRadius: 5, overflow: 'hidden' },
-  marker: { position: 'absolute', width: 6, height: 20, marginLeft: -3, borderRadius: 3, backgroundColor: '#fff', top: 0, borderWidth: 1, borderColor: colors.ink950 },
+  marker: { position: 'absolute', width: 6, height: 20, marginLeft: -3, borderRadius: 3, backgroundColor: '#fff', top: 0, borderWidth: 1.5, borderColor: colors.text },
   rangeValue: { color: colors.text, fontSize: 16, fontWeight: '700', marginTop: 2, fontVariant: ['tabular-nums'] },
   subhead: { fontSize: 14, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
   bullet: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },

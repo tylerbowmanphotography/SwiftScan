@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { colors, radius } from '../lib/theme';
@@ -25,10 +24,10 @@ export function PrimaryButton({
       disabled={disabled || loading}
       style={({ pressed }) => [{ opacity: disabled ? 0.5 : pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, style]}
     >
-      <LinearGradient colors={[colors.pink600, colors.pink800]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.primary}>
+      <View style={styles.primary}>
         {loading ? <ActivityIndicator color="#fff" /> : icon}
         <Text style={styles.primaryText}>{title}</Text>
-      </LinearGradient>
+      </View>
     </Pressable>
   );
 }
@@ -84,8 +83,9 @@ export function Pill({ text, color = colors.pink400, bg = 'rgba(236,72,153,0.12)
 
 export const styles = StyleSheet.create({
   primary: {
-    height: 56,
+    height: 54,
     borderRadius: radius.md,
+    backgroundColor: colors.pink600,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',

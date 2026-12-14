@@ -90,8 +90,8 @@ export default function DealsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.ink950 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.08)' },
-  chipOn: { backgroundColor: colors.pink600 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.ink800, borderWidth: 1, borderColor: colors.line },
+  chipOn: { backgroundColor: colors.pink600, borderColor: colors.pink600 },
   chipText: { color: colors.textMuted, fontWeight: '700', fontSize: 14 },
   row: { flexDirection: 'row', paddingVertical: 12 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

@@ -1,5 +1,4 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
@@ -46,11 +45,10 @@ export default function ProScreen() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.ink950 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 30, gap: 18 }}>
-      <LinearGradient colors={[colors.pink600, colors.pink800]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-        <Ionicons name="sparkles" size={26} color="#fff" />
+      <View style={styles.hero}>
         <Text style={styles.heroTitle}>SwiftScan Pro</Text>
         <Text style={styles.heroBody}>Check every price you want, as often as you want.</Text>
-      </LinearGradient>
+      </View>
 
       {!isPro && isPromoActive() ? (
         <Card style={{ gap: 10 }}>
@@ -86,7 +84,7 @@ export default function ProScreen() {
 
       {isPro ? (
         <Card style={{ gap: 12 }}>
-          <Text style={styles.perkTitle}>You have SwiftScan Pro 🎉</Text>
+          <Text style={styles.perkTitle}>You have SwiftScan Pro</Text>
           <Text style={styles.muted}>If you subscribed on iPhone, you can change or cancel it in your Apple ID subscriptions.</Text>
           <SecondaryButton title="Manage subscription" onPress={manage} icon={<Ionicons name="settings-outline" size={18} color={colors.textMuted} />} />
         </Card>
@@ -174,7 +172,7 @@ export default function ProScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 28, padding: 22, gap: 8 },
+  hero: { borderRadius: 24, padding: 22, gap: 6, backgroundColor: colors.pink600 },
   heroTitle: { color: '#fff', fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },
   heroBody: { color: 'rgba(255,255,255,0.9)', fontSize: 16, lineHeight: 22 },
   perkTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },

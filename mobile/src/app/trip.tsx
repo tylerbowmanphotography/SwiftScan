@@ -27,9 +27,9 @@ function verdictMeta(verdict: TripItemVerdict, diff: number | null) {
     };
   }
   if (verdict === 'needs_shelf_price') {
-    return { text: 'Enter shelf price', color: colors.textMuted, bg: 'rgba(255,255,255,0.08)' };
+    return { text: 'Enter shelf price', color: colors.textMuted, bg: colors.ink800 };
   }
-  return { text: 'No online estimate', color: colors.textMuted, bg: 'rgba(255,255,255,0.08)' };
+  return { text: 'No online estimate', color: colors.textMuted, bg: colors.ink800 };
 }
 
 export default function TripScreen() {

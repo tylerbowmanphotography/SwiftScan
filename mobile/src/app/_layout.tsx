@@ -11,7 +11,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AppProvider>
         <IapProvider>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: colors.ink950 },
