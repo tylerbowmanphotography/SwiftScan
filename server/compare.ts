@@ -22,6 +22,8 @@
 import crypto from "crypto";
 
 export const COMPARE_LIMIT_PER_HOUR = 30;
+/** Google Search grounding list price after the 5,000/month free allowance ($14 per 1,000 grounded prompts). */
+export const SEARCH_GROUNDING_PRICE_USD = 0.014;
 const HOUR_MS = 3_600_000;
 const PRICE_CHANGE_MS = Date.UTC(2027, 0, 1);
 const CLAUDE_LONG_PROMPT_TOKENS = 100_000;
@@ -77,14 +79,28 @@ function finite(value: unknown): number | null {
 }
 
 /** Gemini usageMetadata. Output price includes thinking tokens, so thoughts are added to the candidate count. */
-export function usageFromGeminiResponse(response: any): { inputTokens: number | null; outputTokens: number | null } {
+export function usageFromGeminiResponse(response: any): {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thoughtsTokens: number | null;
+} {
   const u = response?.usageMetadata || response?.usage_metadata;
-  if (!u || typeof u !== "object") return { inputTokens: null, outputTokens: null };
+  if (!u || typeof u !== "object") return { inputTokens: null, outputTokens: null, thoughtsTokens: null };
   const input = finite(u.promptTokenCount ?? u.prompt_token_count);
   const candidates = finite(u.candidatesTokenCount ?? u.candidates_token_count);
   const thoughts = finite(u.thoughtsTokenCount ?? u.thoughts_token_count);
   const output = candidates == null && thoughts == null ? null : (candidates || 0) + (thoughts || 0);
-  return { inputTokens: input, outputTokens: output };
+  return { inputTokens: input, outputTokens: output, thoughtsTokens: thoughts };
+}
+
+/** Count of web search queries Gemini actually ran for a grounded call (0 when search grounding did not fire). */
+export function groundedQueryCount(response: any): number {
+  const gm = response?.candidates?.[0]?.groundingMetadata;
+  if (!gm || typeof gm !== "object") return 0;
+  const qs = Array.isArray(gm.webSearchQueries) ? gm.webSearchQueries.filter((q: unknown) => typeof q === "string" && q.trim()) : [];
+  if (qs.length > 0) return qs.length;
+  const chunks = Array.isArray(gm.groundingChunks) ? gm.groundingChunks : [];
+  return chunks.length > 0 ? 1 : 0;
 }
 
 export function pricePerMillion(provider: "gemini" | "anthropic", model: string, inputTokens: number, now = new Date()): TokenPrice | null {

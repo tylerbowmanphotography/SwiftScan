@@ -29,7 +29,9 @@ const {
   photoUnreadable,
   scanCacheSeconds,
   suggestProducts,
+  summarizeGeminiCall,
 } = await import("../server/cost.ts");
+const { readStats } = await import("../server/stats.ts");
 const { downscaleJpegBase64 } = await import("../server/photo.ts");
 const ai = await import("../server/ai.ts");
 const { default: app } = await import("../server.ts");
@@ -382,12 +384,89 @@ describe("scan cost routing", { concurrency: 1 }, () => {
   test("coupon results are cached inside the 12–24 hour window", async () => {
     process.env.GEMINI_SEARCH = "1";
     process.env.COUPON_CACHE_HOURS = "18";
+    const models: string[] = [];
     ai.setAiProvidersForTests({
-      gemini: async () => ({ text: '{"coupons":[]}', response: { candidates: [{}] } }),
+      gemini: async (model) => {
+        models.push(model);
+        return { text: '{"coupons":[]}', response: { candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: "https://www.amazon.com/b", title: "amazon.com" } }] } }] } };
+      },
     });
     const r = await post("/api/coupons", { productName: "Sony WH-1000XM5", brand: "Sony" });
     assert.equal(r.status, 200, r.text);
+    assert.deepEqual(models, [LITE_MODEL]);
     const write = store.writes.find((w) => w.key.startsWith("coupons:"));
     assert.equal(write?.ex, 18 * 3600);
+  });
+
+  test("text-only ask, rating, and deals start on the lite model instead of 3.8-flash", async () => {
+    process.env.GEMINI_SEARCH = "1";
+    const calls: { model: string; purpose?: string }[] = [];
+    ai.setAiProvidersForTests({
+      gemini: async (model) => {
+        calls.push({ model });
+        return {
+          text: '{"rating":null,"coupons":[]}',
+          response: { candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: "https://www.target.com/p/1", title: "target.com" } }] } }] },
+        };
+      },
+    });
+    const ratingRes = await post("/api/rating", { productName: "Sony WH-1000XM5", brand: "Sony" });
+    assert.equal(ratingRes.status, 200, ratingRes.text);
+    const dealsRes = await post("/api/deals?store=Target");
+    assert.equal(dealsRes.status, 200, dealsRes.text);
+    const askRes = await post("/api/ask", { productName: "Sony WH-1000XM5", brand: "Sony", category: "Headphones", question: "Battery life?" });
+    assert.equal(askRes.status, 200, askRes.text);
+    assert.deepEqual(calls.map((c) => c.model), [LITE_MODEL, LITE_MODEL, LITE_MODEL]);
+  });
+
+  test("per-call usage logs split input/output/thinking tokens, grounded searches, USD cost, and roll up daily per-scan cost", async () => {
+    const summary = summarizeGeminiCall({
+      model: LITE_MODEL,
+      purpose: "scan",
+      ok: true,
+      contents: "test prompt",
+      outputText: PRODUCT_JSON,
+      now: new Date("2026-12-14T12:00:00Z"),
+      response: {
+        usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 600, thoughtsTokenCount: 200, totalTokenCount: 1300 },
+        candidates: [{ groundingMetadata: { webSearchQueries: ["Sony WH-1000XM5 price", "Sony WH-1000XM5 msrp"] } }],
+      },
+    });
+    assert.equal(summary.inputTokens, 500);
+    assert.equal(summary.outputTokens, 800);
+    assert.equal(summary.thoughtsTokens, 200);
+    assert.equal(summary.searchQueries, 2);
+    // 500 * $0.30/1M + 800 * $2.50/1M = $0.00015 + $0.00200 = $0.00215
+    assert.equal(summary.tokenUsd, 0.00215);
+    assert.equal(summary.searchUsd, 0.014);
+    assert.match(summary.logLine, /provider=gemini model=gemini-3\.5-flash-lite purpose=scan tokens~1300 ok=1 in=500 out=800 thoughts=200 searchQueries=2 tokenUsd=0\.002150 searchUsd=0\.014000/);
+
+    process.env.GEMINI_SEARCH = "1";
+    ai.setAiProvidersForTests({
+      gemini: async () => ({
+        text: PRODUCT_JSON,
+        usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 600, thoughtsTokenCount: 200, totalTokenCount: 1300 },
+        candidates: [{ groundingMetadata: { webSearchQueries: ["Sony WH-1000XM5 price"] } }],
+      }),
+    });
+    const first = await post("/api/scan", { textQuery: "Sony WH-1000XM5 cost rollup" });
+    assert.equal(first.status, 200, first.text);
+    const second = await post("/api/scan", { textQuery: "Sony WH-1000XM5 cost rollup" });
+    assert.equal(second.status, 200, second.text);
+    assert.equal(second.json.cached, true);
+    await new Promise((r) => setTimeout(r, 30));
+
+    const [todayStats] = await readStats(1);
+    assert.equal(todayStats.ai.scanCalls, 1);
+    assert.equal(todayStats.ai.cachedScans, 1);
+    assert.equal(todayStats.ai.groundedCalls, 1);
+    assert.equal(todayStats.ai.inputTokens, 500);
+    assert.equal(todayStats.ai.outputTokens, 800);
+    assert.equal(todayStats.ai.thoughtsTokens, 200);
+    assert.equal(todayStats.ai.tokenCostUsd, 0.00215);
+    assert.equal(todayStats.ai.paidSearchCostUsd, 0.014);
+    // 2 delivered scans (1 model call + 1 cache hit): $0.00215 / 2 = $0.001075 per scan
+    assert.equal(todayStats.ai.avgTokenCostPerScanUsd, 0.001075);
+    assert.equal(todayStats.ai.avgTotalCostPerScanUsd, 0.008075);
   });
 });

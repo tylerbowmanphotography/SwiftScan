@@ -4,6 +4,7 @@
  */
 import type { Request, Response } from "express";
 import { readSessionEmail } from "./auth";
+import { SEARCH_GROUNDING_PRICE_USD, estimatedCostUsd, groundedQueryCount, usageFromGeminiResponse } from "./compare";
 import { getStore } from "./db";
 import { clientIp, hashShort } from "./util";
 
@@ -215,4 +216,56 @@ export function reportedOrEstimatedTokens(contents: unknown, outputText: string,
   const n = response?.usageMetadata?.totalTokenCount;
   if (typeof n === "number" && Number.isFinite(n) && n > 0) return Math.round(n);
   return estimateTokens(contents, outputText);
+}
+
+export interface GeminiCallCostSummary {
+  totalTokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number | null;
+  exactTokens: boolean;
+  searchQueries: number;
+  tokenUsd: number | null;
+  searchUsd: number;
+  logLine: string;
+}
+
+export function summarizeGeminiCall(args: {
+  model: string;
+  purpose?: string;
+  ok: boolean;
+  contents: unknown;
+  outputText: string;
+  response?: any;
+  now?: Date;
+}): GeminiCallCostSummary {
+  const purpose = args.purpose || "ai";
+  const usage = usageFromGeminiResponse(args.response);
+  const exactTokens = usage.inputTokens != null && usage.outputTokens != null;
+  const inputTokens = usage.inputTokens ?? estimateTokens(args.contents, "");
+  const outputTokens = usage.outputTokens ?? (args.outputText ? estimateTokens("", args.outputText) : 0);
+  const totalTokens = exactTokens ? inputTokens + outputTokens : reportedOrEstimatedTokens(args.contents, args.outputText, args.response);
+  const searchQueries = groundedQueryCount(args.response);
+  const tokenUsd = estimatedCostUsd("gemini", args.model, inputTokens, outputTokens, args.now);
+  const searchUsd = searchQueries > 0 ? SEARCH_GROUNDING_PRICE_USD : 0;
+  const extras = [
+    `in=${inputTokens}`,
+    `out=${outputTokens}`,
+    usage.thoughtsTokens != null ? `thoughts=${usage.thoughtsTokens}` : "",
+    `searchQueries=${searchQueries}`,
+    tokenUsd != null ? `tokenUsd=${tokenUsd.toFixed(6)}` : "",
+    searchUsd > 0 ? `searchUsd=${searchUsd.toFixed(6)}` : "",
+  ].filter(Boolean).join(" ");
+  const logLine = `AI provider=gemini model=${args.model} purpose=${purpose} tokens~${totalTokens} ok=${args.ok ? 1 : 0} ${extras}`;
+  return {
+    totalTokens,
+    inputTokens,
+    outputTokens,
+    thoughtsTokens: usage.thoughtsTokens,
+    exactTokens,
+    searchQueries,
+    tokenUsd,
+    searchUsd,
+    logLine,
+  };
 }

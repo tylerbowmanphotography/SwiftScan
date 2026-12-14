@@ -9,7 +9,9 @@
  * https://platform.claude.com/docs/en/models/haiku-5-5/overview
  */
 
+import { estimatedCostUsd } from "./compare";
 import { estimateTokens } from "./cost";
+import { recordAiCallStat } from "./stats";
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
 export const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
@@ -130,7 +132,7 @@ export interface AiFallbackOptions {
   /** Trimmed ANTHROPIC_API_KEY, or undefined when fallback is off. */
   anthropicKey?: string;
   geminiAttempts: Array<() => Promise<string>>;
-  claude: () => Promise<string>;
+  claude: () => Promise<string | AnthropicCallResult>;
   /** Throw when the reply is not usable. The same function validates Gemini and Claude. */
   accept?: (text: string) => void;
   log?: (line: string) => void;
@@ -166,25 +168,45 @@ export async function runAiFallback(opts: AiFallbackOptions): Promise<{ text: st
   }
 
   log(`Gemini failed, trying Claude fallback purpose=${opts.purpose}: ${redactSecrets(errText(lastErr)).slice(0, 300)}`);
+  const model = anthropicModel();
   let text = "";
+  let inTok: number | null = null;
+  let outTok: number | null = null;
   try {
-    text = await opts.claude();
+    const out = await opts.claude();
+    if (typeof out === "string") {
+      text = out;
+    } else {
+      text = out.text;
+      inTok = out.inputTokens;
+      outTok = out.outputTokens;
+    }
   } catch (err) {
     log(`AI provider=anthropic failed purpose=${opts.purpose}: ${redactSecrets(errText(err)).slice(0, 300)}`);
+    recordAiCallStat({ provider: "anthropic", model, purpose: opts.purpose, ok: false, inputTokens: null, outputTokens: null, tokenUsd: null });
     throw err instanceof Error ? err : new Error(redactSecrets(errText(err)));
   }
   if (!text || !String(text).trim()) {
     const empty = new Error("Empty AI response text");
     log(`AI provider=anthropic failed purpose=${opts.purpose}: ${empty.message}`);
+    recordAiCallStat({ provider: "anthropic", model, purpose: opts.purpose, ok: false, inputTokens: inTok, outputTokens: outTok, tokenUsd: null });
     throw empty;
   }
+  const estOut = outTok ?? estimateTokens(text);
+  const totalTok = (inTok ?? 0) + estOut;
+  const tokenUsd = inTok != null && outTok != null ? estimatedCostUsd("anthropic", model, inTok, outTok) : null;
   try {
     opts.accept?.(text);
   } catch (err) {
     log(`AI provider=anthropic unparseable purpose=${opts.purpose}: ${redactSecrets(errText(err)).slice(0, 300)}`);
+    recordAiCallStat({ provider: "anthropic", model, purpose: opts.purpose, ok: false, inputTokens: inTok, outputTokens: estOut, tokenUsd });
     throw err instanceof Error ? err : new Error(redactSecrets(errText(err)));
   }
-  log(`AI provider=anthropic model=${anthropicModel()} purpose=${opts.purpose} tokens~${estimateTokens(text)}`);
+  const usageTail = inTok != null && outTok != null
+    ? ` ok=1 in=${inTok} out=${outTok}${tokenUsd != null ? ` tokenUsd=${tokenUsd.toFixed(6)}` : ""}`
+    : "";
+  log(`AI provider=anthropic model=${model} purpose=${opts.purpose} tokens~${totalTok}${usageTail}`);
+  recordAiCallStat({ provider: "anthropic", model, purpose: opts.purpose, ok: true, inputTokens: inTok, outputTokens: estOut, tokenUsd });
   return { text, provider: "anthropic" };
 }
 

@@ -13,6 +13,8 @@ export interface Store {
   del(key: string): Promise<void>;
   /** Atomically increments and (on first creation) sets a TTL. Returns the new value. */
   incr(key: string, ttlSec: number): Promise<number>;
+  /** Atomically increments by an integer delta and sets TTL when created. */
+  incrby(key: string, delta: number, ttlSec: number): Promise<number>;
   sadd(key: string, member: string): Promise<void>;
   srem(key: string, member: string): Promise<void>;
   smembers(key: string): Promise<string[]>;
@@ -53,6 +55,13 @@ class UpstashStore implements Store {
   async incr(key: string, ttlSec: number) {
     const n = await this.r.incr(key);
     if (n === 1) await this.r.expire(key, ttlSec);
+    return n;
+  }
+  async incrby(key: string, delta: number, ttlSec: number) {
+    const d = Math.trunc(delta);
+    if (!Number.isFinite(d) || d === 0) return Number((await this.r.get(key)) || 0);
+    const n = await this.r.incrby(key, d);
+    if (n === d) await this.r.expire(key, ttlSec);
     return n;
   }
   async sadd(key: string, member: string) {
@@ -115,6 +124,14 @@ export class MemoryStore implements Store {
   async incr(key: string, ttlSec: number) {
     const e = this.live(key);
     const n = (e ? Number(e.v) : 0) + 1;
+    this.data.set(key, { v: n, exp: e?.exp ?? Date.now() + ttlSec * 1000 });
+    return n;
+  }
+  async incrby(key: string, delta: number, ttlSec: number) {
+    const d = Math.trunc(delta);
+    const e = this.live(key);
+    if (!Number.isFinite(d) || d === 0) return e ? Number(e.v) : 0;
+    const n = (e ? Number(e.v) : 0) + d;
     this.data.set(key, { v: n, exp: e?.exp ?? Date.now() + ttlSec * 1000 });
     return n;
   }

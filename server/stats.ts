@@ -56,12 +56,75 @@ export function recordPurchaseStat(source: "apple" | "stripe") {
   store.incr(`stats:${today()}:purchases:${source}`, TTL).catch(() => {});
 }
 
+export interface AiCallStatInput {
+  provider: "gemini" | "anthropic";
+  model: string;
+  purpose: string;
+  ok: boolean;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  thoughtsTokens?: number | null;
+  searchQueries?: number;
+  tokenUsd: number | null;
+  searchUsd?: number;
+}
+
+export interface DayAiStats {
+  calls: number;
+  failedCalls: number;
+  scanCalls: number;
+  cachedScans: number;
+  groundedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number;
+  tokenCostUsd: number;
+  paidSearchCostUsd: number;
+  avgTokenCostPerScanUsd: number | null;
+  avgTotalCostPerScanUsd: number | null;
+}
+
+const NANO_USD = 1_000_000_000;
+
+export function recordCachedScanStat() {
+  const store = getStore();
+  if (!store) return;
+  const day = today();
+  Promise.all([
+    store.sadd("stats:days", day),
+    store.incr(`stats:${day}:ai:cached_scans`, TTL),
+  ]).catch(() => {});
+}
+
+export function recordAiCallStat(entry: AiCallStatInput) {
+  if (entry.purpose === "compare") return;
+  const store = getStore();
+  if (!store) return;
+  const day = today();
+  const jobs: Promise<unknown>[] = [
+    store.sadd("stats:days", day),
+    store.incr(`stats:${day}:ai:calls`, TTL),
+  ];
+  if (!entry.ok) jobs.push(store.incr(`stats:${day}:ai:failed`, TTL));
+  if (entry.purpose === "scan") jobs.push(store.incr(`stats:${day}:ai:scan_calls`, TTL));
+  if ((entry.searchQueries || 0) > 0) jobs.push(store.incr(`stats:${day}:ai:grounded`, TTL));
+  if (entry.inputTokens && entry.inputTokens > 0) jobs.push(store.incrby(`stats:${day}:ai:in_tok`, entry.inputTokens, TTL));
+  if (entry.outputTokens && entry.outputTokens > 0) jobs.push(store.incrby(`stats:${day}:ai:out_tok`, entry.outputTokens, TTL));
+  if (entry.thoughtsTokens && entry.thoughtsTokens > 0) jobs.push(store.incrby(`stats:${day}:ai:thought_tok`, entry.thoughtsTokens, TTL));
+  if (entry.tokenUsd && entry.tokenUsd > 0) jobs.push(store.incrby(`stats:${day}:ai:tok_nusd`, Math.round(entry.tokenUsd * NANO_USD), TTL));
+  if (entry.searchUsd && entry.searchUsd > 0) jobs.push(store.incrby(`stats:${day}:ai:search_nusd`, Math.round(entry.searchUsd * NANO_USD), TTL));
+  Promise.all(jobs).catch(() => {});
+}
+
 export interface DayStats {
   day: string;
   web: { visitors: number; scanners: number; scans: number };
   ios: { visitors: number; scanners: number; scans: number };
   purchases: { apple: number; stripe: number };
+  ai: DayAiStats;
 }
+
+const roundUsd = (nanos: number) => Number((nanos / NANO_USD).toFixed(6));
 
 export async function readStats(days: number): Promise<DayStats[]> {
   const store = getStore();
@@ -73,7 +136,11 @@ export async function readStats(days: number): Promise<DayStats[]> {
     const day = today(d);
     const count = async (k: string) => Object.keys((await store.hgetall(k)) || {}).length;
     const num = async (k: string) => Number((await store.get(k)) || 0);
-    const [wv, ws, wn, iv, is, inn, pa, ps] = await Promise.all([
+    const [
+      wv, ws, wn, iv, is, inn, pa, ps,
+      aiCalls, aiFailed, aiScanCalls, aiCachedScans, aiGrounded,
+      aiInTok, aiOutTok, aiThoughtTok, aiTokNanos, aiSearchNanos,
+    ] = await Promise.all([
       count(`stats:${day}:openers:web`),
       count(`stats:${day}:scanners:web`),
       num(`stats:${day}:scans:web`),
@@ -82,12 +149,39 @@ export async function readStats(days: number): Promise<DayStats[]> {
       num(`stats:${day}:scans:ios`),
       num(`stats:${day}:purchases:apple`),
       num(`stats:${day}:purchases:stripe`),
+      num(`stats:${day}:ai:calls`),
+      num(`stats:${day}:ai:failed`),
+      num(`stats:${day}:ai:scan_calls`),
+      num(`stats:${day}:ai:cached_scans`),
+      num(`stats:${day}:ai:grounded`),
+      num(`stats:${day}:ai:in_tok`),
+      num(`stats:${day}:ai:out_tok`),
+      num(`stats:${day}:ai:thought_tok`),
+      num(`stats:${day}:ai:tok_nusd`),
+      num(`stats:${day}:ai:search_nusd`),
     ]);
+    const tokenCostUsd = roundUsd(aiTokNanos);
+    const paidSearchCostUsd = roundUsd(aiSearchNanos);
+    const deliveredScans = wn + inn > 0 ? wn + inn : aiScanCalls + aiCachedScans;
     out.push({
       day,
       web: { visitors: wv, scanners: ws, scans: wn },
       ios: { visitors: iv, scanners: is, scans: inn },
       purchases: { apple: pa, stripe: ps },
+      ai: {
+        calls: aiCalls,
+        failedCalls: aiFailed,
+        scanCalls: aiScanCalls,
+        cachedScans: aiCachedScans,
+        groundedCalls: aiGrounded,
+        inputTokens: aiInTok,
+        outputTokens: aiOutTok,
+        thoughtsTokens: aiThoughtTok,
+        tokenCostUsd,
+        paidSearchCostUsd,
+        avgTokenCostPerScanUsd: deliveredScans > 0 ? Number((tokenCostUsd / deliveredScans).toFixed(6)) : null,
+        avgTotalCostPerScanUsd: deliveredScans > 0 ? Number(((tokenCostUsd + paidSearchCostUsd) / deliveredScans).toFixed(6)) : null,
+      },
     });
   }
   return out;

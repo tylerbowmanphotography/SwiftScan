@@ -49,10 +49,11 @@ import {
   modelsForScan,
   hasUsablePrice,
   photoUnreadable,
-  reportedOrEstimatedTokens,
   scanCacheSeconds,
-  suggestProducts,
+   suggestProducts,
+  summarizeGeminiCall,
 } from "./server/cost";
+import { recordAiCallStat, recordCachedScanStat } from "./server/stats";
 import { downscaleJpegBase64 } from "./server/photo";
 import {
   adminCompareToken,
@@ -170,21 +171,74 @@ async function generateWithFallbackRaw(
             const detail = redactSecrets(String(parseErr?.message || parseErr)).slice(0, 300);
             lastGeminiError = `${model}: ${detail}`;
             console.warn(`Gemini model ${model} returned unparseable text:`, detail);
-            console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, text, response)} ok=0`);
+            const badCost = summarizeGeminiCall({ model, purpose: opts.purpose, ok: false, contents: params.contents, outputText: text, response });
+            console.log(badCost.logLine);
+            recordAiCallStat({
+              provider: "gemini",
+              model,
+              purpose: opts.purpose || "ai",
+              ok: false,
+              inputTokens: badCost.inputTokens,
+              outputTokens: badCost.outputTokens,
+              thoughtsTokens: badCost.thoughtsTokens,
+              searchQueries: badCost.searchQueries,
+              tokenUsd: badCost.tokenUsd,
+              searchUsd: badCost.searchUsd,
+            });
             continue;
           }
         }
-        console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, text, response)} ok=1`);
+        const okCost = summarizeGeminiCall({ model, purpose: opts.purpose, ok: true, contents: params.contents, outputText: text, response });
+        console.log(okCost.logLine);
+        recordAiCallStat({
+          provider: "gemini",
+          model,
+          purpose: opts.purpose || "ai",
+          ok: true,
+          inputTokens: okCost.inputTokens,
+          outputTokens: okCost.outputTokens,
+          thoughtsTokens: okCost.thoughtsTokens,
+          searchQueries: okCost.searchQueries,
+          tokenUsd: okCost.tokenUsd,
+          searchUsd: okCost.searchUsd,
+        });
         return { text, response, model };
       }
       lastErr = new Error(`Model ${model} returned an empty response`);
+      const emptyCost = summarizeGeminiCall({ model, purpose: opts.purpose, ok: false, contents: params.contents, outputText: "", response });
+      console.log(emptyCost.logLine);
+      recordAiCallStat({
+        provider: "gemini",
+        model,
+        purpose: opts.purpose || "ai",
+        ok: false,
+        inputTokens: emptyCost.inputTokens,
+        outputTokens: emptyCost.outputTokens,
+        thoughtsTokens: emptyCost.thoughtsTokens,
+        searchQueries: emptyCost.searchQueries,
+        tokenUsd: emptyCost.tokenUsd,
+        searchUsd: emptyCost.searchUsd,
+      });
     } catch (err: any) {
       if (err instanceof GeminiNotConfiguredError) throw err;
       lastErr = err;
       const detail = redactSecrets(String(err?.message || err)).slice(0, 300);
       lastGeminiError = `${model}: ${detail}`;
       console.warn(`Gemini model ${model} failed:`, detail);
-      console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, "")} ok=0`);
+      const errCost = summarizeGeminiCall({ model, purpose: opts.purpose, ok: false, contents: params.contents, outputText: "" });
+      console.log(errCost.logLine);
+      recordAiCallStat({
+        provider: "gemini",
+        model,
+        purpose: opts.purpose || "ai",
+        ok: false,
+        inputTokens: errCost.inputTokens,
+        outputTokens: errCost.outputTokens,
+        thoughtsTokens: errCost.thoughtsTokens,
+        searchQueries: 0,
+        tokenUsd: errCost.tokenUsd,
+        searchUsd: 0,
+      });
     }
   }
   throw lastErr || new Error("All Gemini models failed");
@@ -525,7 +579,10 @@ Reply with ONLY this JSON, no other text:
 {"found": true or false, "name": "full product name with size/variant", "brand": "brand", "category": "short category", "evidence": "domain of the page that lists ${code}"}
 If you cannot find this exact number, reply {"found": false}.`;
   try {
-    const text = await generateWithFallback({ contents: prompt, config: { tools: [{ googleSearch: {} }] } }, { deadline, perModelMs: 18_000, purpose: "barcode-web" });
+    const text = await generateWithFallback(
+      { contents: prompt, config: { tools: [{ googleSearch: {} }] } },
+      { deadline, perModelMs: 18_000, purpose: "barcode-web", models: modelsForScan(false) },
+    );
     const j = extractAndParseJSON(text);
     const name = typeof j?.name === "string" ? j.name.trim() : "";
     if (j?.found !== true || name.length < 3 || !j?.evidence) return null;
@@ -571,11 +628,11 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
     geminiAttempts: [
       async () => {
         if (!searchGrounding()) throw new Error("search grounding off");
-        return generateWithFallback({ contents: prompt, config: { tools: [{ googleSearch: {} }] } }, { deadline, accept });
+        return generateWithFallback({ contents: prompt, config: { tools: [{ googleSearch: {} }] } }, { deadline, accept, purpose: "price-estimate", models: modelsForScan(false) });
       },
-      () => generateWithFallback({ contents: prompt, config: { responseMimeType: "application/json" } }, { deadline, accept }),
+      () => generateWithFallback({ contents: prompt, config: { responseMimeType: "application/json" } }, { deadline, accept, purpose: "price-estimate", models: modelsForScan(false) }),
     ],
-    claude: () => callAnthropic(prompt, claudeSignal()),
+    claude: () => callAnthropicDetailed(prompt, claudeSignal()),
   });
   const parsed = extractAndParseJSON(text);
   const price = Number(parsed?.lowestPrice ?? parsed?.goodPrice);
@@ -815,6 +872,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       const hit = await cache.get<any>(cacheKey);
       if (hit?.productName) {
         if (linkCode?.ok) await rememberBarcode(linkCode.code, hit);
+        recordCachedScanStat();
         const history = historyKey ? await recordPriceHistory(historyKey, hit) : null;
         const body = history ? { ...hit, priceHistory: history } : hit;
         // Cache hit keeps the original checked date. A missing page is created from the stored result (no Gemini).
@@ -925,7 +983,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
             return out.text;
           },
         ],
-        claude: () => callAnthropic(scanContents, claudeSignal()),
+        claude: () => callAnthropicDetailed(scanContents, claudeSignal()),
       });
       responseText = result.text;
       provider = result.provider;
@@ -996,9 +1054,9 @@ Provide a direct, accurate, and structured answer to the user's question. Includ
       purpose: "ask",
       anthropicKey: anthropicApiKey(),
       geminiAttempts: [
-        () => generateWithFallback({ contents: promptText }, { deadline: geminiBudgetDeadline(Date.now() + AI_BUDGET_MS) }),
+        () => generateWithFallback({ contents: promptText }, { deadline: geminiBudgetDeadline(Date.now() + AI_BUDGET_MS), purpose: "ask", models: modelsForScan(false) }),
       ],
-      claude: () => callAnthropic(promptText, claudeSignal()),
+      claude: () => callAnthropicDetailed(promptText, claudeSignal()),
     });
     const answer = typeof answerText === "string" ? answerText.trim() : "";
     if (!answer) {
@@ -1049,7 +1107,7 @@ app.post(["/api/coupons", "/api/coupons/"], async (req, res) => {
           contents: buildCouponPrompt(productName, brand, category),
           config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } },
         },
-        { deadline, perModelMs: 40_000, purpose: "coupons" },
+        { deadline, perModelMs: 40_000, purpose: "coupons", models: modelsForScan(false) },
       );
     let { text, response } = await ask();
     // The model sometimes answers without searching at all; its answer is then worthless. Retry once.
@@ -1094,7 +1152,7 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
     const ask = () =>
       generateWithFallbackRaw(
         { contents: buildRatingPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-        { deadline, perModelMs: 30_000, purpose: "rating" },
+        { deadline, perModelMs: 30_000, purpose: "rating", models: modelsForScan(false) },
       );
     let { text, response } = await ask();
     if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 12_000) ({ text, response } = await ask());
@@ -1123,7 +1181,7 @@ async function findCouponsForAlert(productName: string, brand?: string) {
   const ask = () =>
     generateWithFallbackRaw(
       { contents: buildCouponPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-      { deadline, perModelMs: 40_000, purpose: "coupon-alert" },
+      { deadline, perModelMs: 40_000, purpose: "coupon-alert", models: modelsForScan(false) },
     );
   let { text, response } = await ask();
   if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask());
@@ -1154,7 +1212,7 @@ app.get(["/api/deals", "/api/deals/"], async (req, res) => {
     const ask = () =>
       generateWithFallbackRaw(
         { contents: buildStoreDealsPrompt(storeName), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-        { deadline, perModelMs: 40_000, purpose: "deals" },
+        { deadline, perModelMs: 40_000, purpose: "deals", models: modelsForScan(false) },
       );
     let { text, response } = await ask();
     if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask());
