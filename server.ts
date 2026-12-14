@@ -22,6 +22,7 @@ import {
   type CouponResult,
 } from "./server/coupons";
 import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
+import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
 import {
   CLAUDE_RESERVE_MS,
@@ -815,7 +816,10 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       if (hit?.productName) {
         if (linkCode?.ok) await rememberBarcode(linkCode.code, hit);
         const history = historyKey ? await recordPriceHistory(historyKey, hit) : null;
-        return res.json({ success: true, found: true, data: history ? { ...hit, priceHistory: history } : hit, cached: true, ...(history ? { history } : {}) });
+        const body = history ? { ...hit, priceHistory: history } : hit;
+        // Cache hit keeps the original checked date. A missing page is created from the stored result (no Gemini).
+        const data = await sharePayload(body, { barcode: normalizedCode || hit?.identification?.upc, onlyIfMissing: true });
+        return res.json({ success: true, found: true, data, cached: true, ...(history ? { history } : {}) });
       }
     } catch (err: any) {
       console.warn("Scan cache read failed:", err?.message || err);
@@ -943,7 +947,11 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
         }
         if (linkCode?.ok) await rememberBarcode(linkCode.code, normalized);
         const history = historyKey ? await recordPriceHistory(historyKey, normalized) : null;
-        return res.json({ success: true, found: true, data: history ? { ...normalized, priceHistory: history } : normalized, ...(history ? { history } : {}) });
+        const body = history ? { ...normalized, priceHistory: history } : normalized;
+        const data = await sharePayload(body, {
+          barcode: normalizedCode || (linkCode?.ok ? linkCode.code : undefined) || normalized.identification?.upc,
+        });
+        return res.json({ success: true, found: true, data, ...(history ? { history } : {}) });
       } catch (jsonErr) {
         console.warn("JSON parse error:", jsonErr);
         aiError = aiError || "The AI returned a response that could not be read.";
@@ -1186,6 +1194,9 @@ function getDefaultLocalStores(productName: string) {
     { name: "Walmart Supercenter", address: "500 Commercial Rd", reason: "Competitive in-store pricing and everyday low rates." }
   ];
 }
+
+// Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
+registerPricePageRoutes(app);
 
 function sendApiNotFound(req: express.Request, res: express.Response) {
   res.status(404).json({

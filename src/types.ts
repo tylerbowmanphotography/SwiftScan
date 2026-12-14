@@ -79,6 +79,8 @@ export interface ProductScanResult {
   historicalPriceRange?: HistoricalPriceRange;
   verdict: string;
   geminiDescription?: string;
+  /** Public price-check page, set by the server after a scan. */
+  shareUrl?: string;
 }
 
 export interface ProductQAMessage {

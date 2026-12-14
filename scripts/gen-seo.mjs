@@ -1,6 +1,7 @@
-// Generates the crawlable store pages (public/deals/<store>.html), public/sitemap.xml and public/robots.txt.
+// Generates the crawlable store pages (public/deals/<store>.html), public/sitemap-core.xml and public/robots.txt.
+// /sitemap.xml itself is a sitemap index served by the API (product pages are added there).
 // Run: node scripts/gen-seo.mjs   (also runs as part of `npm run vercel-build`)
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 
 const SITE = "https://www.swiftscan.store";
 const APP_STORE = "https://apps.apple.com/app/id6823987573";
@@ -91,12 +92,15 @@ export function sitemap() {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${SITE}${u === "/" ? "" : u}</loc><lastmod>${today}</lastmod></url>`).join("\n")}\n</urlset>\n`;
 }
 
-export const robots = `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${SITE}/sitemap.xml\n`;
+export const robots = `User-agent: *\nAllow: /\nAllow: /p/\nDisallow: /api/\n\nSitemap: ${SITE}/sitemap.xml\n`;
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   mkdirSync("public/deals", { recursive: true });
   for (const s of STORES) writeFileSync(`public/deals/${s.slug}.html`, storePage(s));
-  writeFileSync("public/sitemap.xml", sitemap());
+  // Static pages only. /sitemap.xml is a sitemap index served by the API so product pages
+  // from the scan cache can be added (and paginated) without a rebuild. See server/pricePages.ts.
+  writeFileSync("public/sitemap-core.xml", sitemap());
+  rmSync("public/sitemap.xml", { force: true });
   writeFileSync("public/robots.txt", robots);
-  console.log(`Wrote ${STORES.length} store pages, sitemap.xml and robots.txt`);
+  console.log(`Wrote ${STORES.length} store pages, sitemap-core.xml and robots.txt`);
 }

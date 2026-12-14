@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+Allow: /p/
 Disallow: /api/
 
 Sitemap: https://www.swiftscan.store/sitemap.xml

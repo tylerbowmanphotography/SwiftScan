@@ -1,6 +1,14 @@
 {
   "cleanUrls": true,
-  "rewrites": [{ "source": "/black-friday", "destination": "/" }, { "source": "/gifts", "destination": "/" }, { "source": "/deals", "destination": "/" }, { "source": "/api/(.*)", "destination": "/api" }],
+  "rewrites": [
+    { "source": "/p/:slug", "destination": "/api" },
+    { "source": "/sitemap.xml", "destination": "/api" },
+    { "source": "/sitemap-products-(.*)", "destination": "/api" },
+    { "source": "/black-friday", "destination": "/" },
+    { "source": "/gifts", "destination": "/" },
+    { "source": "/deals", "destination": "/" },
+    { "source": "/api/(.*)", "destination": "/api" }
+  ],
   "functions": {
     "api/index.js": { "maxDuration": 60 }
   },

@@ -1,4 +1,5 @@
 import { getAffiliateUrl, getAffiliateConfig, hasAffiliateIds, isAmazonLink } from '../utils/affiliate';
+import { publicPriceUrl } from '../utils/pricePage';
 import React, { useEffect, useState } from 'react';
 import {
   Star,
@@ -11,7 +12,6 @@ import {
   Share2,
   Tag,
   ShieldCheck,
-  Zap,
   ArrowRight,
   Info,
   Layers,
@@ -38,7 +38,6 @@ import {
   Tooltip,
   ResponsiveContainer
 } from 'recharts';
-import { motion, AnimatePresence } from 'motion/react';
 import { ProductScanResult, ProductQAMessage, CouponSearch } from '../types';
 import { findCoupons, findRating, type ProductRating } from '../utils/api';
 import { starFills } from '../utils/stars';
@@ -109,7 +108,6 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   onSalePrefillUsed,
 }) => {
   const [copied, setCopied] = useState(false);
-  const [showShareModal, setShowShareModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'ask' | 'proscons' | 'prices' | 'coupons' | 'localStores' | 'reviews' | 'specs'>('overview');
 
@@ -283,16 +281,25 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
 
   const formatCurrency = (amount: number) => formatUsd(amount);
 
-  const handleCopySummary = () => {
-    const priceLine = priceCards.map((c) => `${c.label}: ${formatUsd(c.value)}`).join(' | ') || 'Price unavailable';
-    const text = `${result.productName} by ${result.brand}
-${shown ? `Rating: ${shown.stars.toFixed(1)}/5${shown.count ? ` (${shown.count.toLocaleString()} reviews)` : ''} via ${shown.source}
-` : ''}${priceLine}
-Verdict: ${result.verdict}
-Summary: ${result.summary}`;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const sharePublicLink = async () => {
+    const url = publicPriceUrl(result);
+    const title = `${result.productName} price check`;
+    const text = `${result.productName}: AI estimate on SwiftScan`;
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title, text, url });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard unavailable; the public URL is still result.shareUrl */
+    }
   };
 
   const pricedComparisons = (result.priceComparison || []).filter((item) => typeof item.price === 'number' && item.price > 0);
@@ -417,12 +424,12 @@ Summary: ${result.summary}`;
 
             <button
               type="button"
-              onClick={() => setShowShareModal(true)}
+              onClick={sharePublicLink}
               className="px-4 min-h-11 rounded-xl bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-sm font-bold whitespace-nowrap transition-colors border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2"
-              title="Share Analysis"
+              title="Share price check"
             >
               <Share2 size={15} />
-              <span>Share</span>
+              <span>{copied ? 'Link copied' : 'Share'}</span>
             </button>
           </div>
 
@@ -1260,117 +1267,6 @@ Summary: ${result.summary}`;
         </p>
       </div>
 
-      {/* SHARE MODAL */}
-      <AnimatePresence>
-        {showShareModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => setShowShareModal(false)}
-            />
-            
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative w-full max-w-md bg-white dark:bg-black rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800"
-            >
-              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Share2 size={18} className="text-pink-600" />
-                  <span>Share Analysis</span>
-                </h3>
-                <button
-                  onClick={() => setShowShareModal(false)}
-                  className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 rounded-full transition-colors"
-                >
-                  <XCircle size={20} />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-6">
-                {/* Visual Summary Card */}
-                <div className="bg-gradient-to-br from-slate-900 to-black rounded-2xl p-5 shadow-inner border border-slate-800 relative overflow-hidden">
-                  <div className="absolute top-0 right-0 p-4 opacity-10">
-                    <Zap size={100} className="text-pink-500" />
-                  </div>
-                  
-                  <div className="relative z-10 space-y-4">
-                    <div className="flex items-start gap-4">
-                      {capturedImageUrl ? (
-                        <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-slate-700">
-                          <img src={capturedImageUrl} alt="Product" className="w-full h-full object-cover" />
-                        </div>
-                      ) : (
-                        <div className="w-16 h-16 rounded-xl bg-pink-900/30 text-pink-500 flex items-center justify-center shrink-0 border border-pink-800/30">
-                          <Tag size={24} />
-                        </div>
-                      )}
-                      
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-pink-400 bg-pink-950/50 px-2 py-0.5 rounded-full border border-pink-900/50">
-                          {result.brand}
-                        </span>
-                        <h4 className="font-bold text-white leading-tight line-clamp-2">
-                          {result.productName}
-                        </h4>
-                      </div>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/60">
-                      <div>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">Good deal</span>
-                        <span className="font-bold text-emerald-400 text-lg">{tiers.goodPrice != null ? formatCurrency(tiers.goodPrice) : 'Price unavailable'}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">Typical price</span>
-                        <span className="font-bold text-slate-300 text-lg">{tiers.msrp != null ? formatCurrency(tiers.msrp) : 'Price unavailable'}</span>
-                      </div>
-                    </div>
-                    
-                    <div className="pt-2">
-                      <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/50">
-                        <p className="text-xs text-slate-300 font-medium italic">
-                          "{result.verdict}"
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <button
-                    onClick={handleCopySummary}
-                    className="w-full py-3.5 px-4 bg-pink-600 hover:bg-pink-700 text-white rounded-xl font-bold text-sm transition-all shadow-md shadow-pink-600/20 flex items-center justify-center gap-2"
-                  >
-                    {copied ? <Check size={18} /> : <Copy size={18} />}
-                    <span>{copied ? 'Copied to Clipboard!' : 'Copy Text Snippet'}</span>
-                  </button>
-                  
-                  {navigator.share && (
-                    <button
-                      onClick={() => {
-                        const text = `${result.productName} by ${result.brand}\n${tiers.goodPrice != null ? `Good deal: ${formatCurrency(tiers.goodPrice)}` : 'Price unavailable'}\nVerdict: ${result.verdict}\nShared from SwiftScan`;
-                        navigator.share({
-                          title: 'Price Analysis',
-                          text: text,
-                        }).catch(console.error);
-                      }}
-                      className="w-full py-3.5 px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white rounded-xl font-bold text-sm transition-colors border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2"
-                    >
-                      <Share2 size={18} />
-                      <span>Share via...</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
       {/* Report Incorrect Scan Modal */}
       <ReportIncorrectScanModal
         isOpen={showReportModal}

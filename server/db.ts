@@ -19,6 +19,8 @@ export interface Store {
   hset(key: string, field: string, value: any): Promise<void>;
   hdel(key: string, field: string): Promise<void>;
   hgetall<T = any>(key: string): Promise<Record<string, T>>;
+  /** Keys matching a glob (`*` wildcard). Used to backfill public pages from the scan cache. */
+  keys(match: string): Promise<string[]>;
 }
 
 const clean = (v: string | undefined) => (v || "").trim();
@@ -70,6 +72,20 @@ class UpstashStore implements Store {
   }
   async hgetall<T = any>(key: string) {
     return ((await this.r.hgetall(key)) as Record<string, T> | null) || {};
+  }
+  async keys(match: string) {
+    const out: string[] = [];
+    let cursor: string | number = 0;
+    const scan = (this.r as unknown as {
+      scan: (cursor: string | number, opts: { match: string; count: number }) => Promise<[string | number, string[]]>;
+    }).scan.bind(this.r);
+    for (let i = 0; i < 40 && out.length < 5000; i++) {
+      const [next, batch] = await scan(cursor, { match, count: 200 });
+      for (const k of batch || []) out.push(String(k));
+      cursor = next;
+      if (String(cursor) === "0") break;
+    }
+    return out;
   }
 }
 
@@ -129,6 +145,14 @@ export class MemoryStore implements Store {
   async hgetall<T = any>(key: string) {
     const e = this.live(key);
     return e ? (JSON.parse(JSON.stringify(e.v)) as Record<string, T>) : {};
+  }
+  async keys(match: string) {
+    const re = new RegExp("^" + match.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+    const out: string[] = [];
+    for (const key of this.data.keys()) {
+      if (this.live(key) && re.test(key)) out.push(key);
+    }
+    return out;
   }
 }
 
