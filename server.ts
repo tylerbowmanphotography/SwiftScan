@@ -24,6 +24,7 @@ import {
 import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
+import { readPrice } from "./src/utils/prices";
 import {
   CLAUDE_RESERVE_MS,
   GeminiNotConfiguredError,
@@ -1265,6 +1266,53 @@ app.post(["/api/lookup", "/api/lookup/"], async (req, res) => {
   return res.json({ success: true, found: true, product: { name, brand, category, imageUrl, source } });
 });
 
+// Shelf tag price reader: reads only printed tag/was prices from a photo. Lite-first, no search, no Claude.
+app.post(["/api/read-tag", "/api/read-tag/"], async (req, res) => {
+  if (await blockAuxAi(req, res, "model")) return;
+  const image = readScanImage(req.body?.imageBase64, req.body?.mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  if (!image.hasPhoto) {
+    return res.status(400).json({ success: false, error: "Photo required." });
+  }
+  if (!resolveGeminiKey().key && !aiProviderHooks()?.gemini) {
+    return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+  }
+  const small = downscaleJpegBase64(image.cleanBase64, PHOTO_FIRST_EDGE);
+  const data = small.shrunk ? small.data : image.cleanBase64;
+  const mime = small.shrunk ? "image/jpeg" : image.detectedMimeType;
+  const prompt = `Read ONLY the prices printed on this shelf tag or price label photo.
+- "tagPrice": the current / sale price the shopper would pay right now.
+- "wasPrice": the crossed-out / "was" / regular / compare-at price, if printed on the tag.
+Rules:
+- Only report a price clearly printed and legible on the tag. Never guess, calculate, or invent a price.
+- If a price is missing or not clearly visible, set it to null.
+Return ONLY valid JSON: {"tagPrice": null, "wasPrice": null}`;
+  try {
+    const { text } = await generateWithFallbackRaw(
+      { contents: { parts: [{ inlineData: { mimeType: mime, data } }, { text: prompt }] }, config: { responseMimeType: "application/json" } },
+      {
+        deadline: Date.now() + 25_000,
+        perModelMs: 15_000,
+        models: modelsForScan(false),
+        purpose: "read-tag",
+        accept: (t) => { extractAndParseJSON(t); },
+      },
+    );
+    const parsed = extractAndParseJSON(text);
+    return res.json({
+      success: true,
+      tagPrice: readPrice(parsed?.tagPrice),
+      wasPrice: readPrice(parsed?.wasPrice),
+    });
+  } catch (err: any) {
+    if (err instanceof GeminiNotConfiguredError) {
+      return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+    }
+    console.warn("Read tag failed:", redactSecrets(String(err?.message || err)).slice(0, 200));
+    return res.status(502).json({ success: false, error: "Couldn't read the tag, type it in." });
+  }
+});
+
 // Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
 registerPricePageRoutes(app);
 
@@ -1275,6 +1323,7 @@ function sendApiNotFound(req: express.Request, res: express.Response) {
     availableEndpoints: [
       "/api/health",
       "/api/lookup",
+      "/api/read-tag",
       "/api/scan",
       "/api/ask",
       "/api/coupons",

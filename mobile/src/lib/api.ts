@@ -132,6 +132,21 @@ export async function lookupBarcode(barcode: string): Promise<BarcodeLookupProdu
   return null;
 }
 
+export async function readTag(
+  imageBase64: string,
+  mimeType = 'image/jpeg',
+): Promise<{ ok: boolean; tagPrice: number | null; wasPrice: number | null; error?: string }> {
+  const r = await post('/api/read-tag', { imageBase64, mimeType }, 30000);
+  if (r.ok && r.data?.success) {
+    return {
+      ok: true,
+      tagPrice: typeof r.data.tagPrice === 'number' && Number.isFinite(r.data.tagPrice) ? r.data.tagPrice : null,
+      wasPrice: typeof r.data.wasPrice === 'number' && Number.isFinite(r.data.wasPrice) ? r.data.wasPrice : null,
+    };
+  }
+  return { ok: false, tagPrice: null, wasPrice: null, error: r.data?.error || "Couldn't read the tag, type it in" };
+}
+
 export async function autocomplete(query: string): Promise<string[]> {
   const r = await post('/api/autocomplete', { query }, 10000);
   return Array.isArray(r.data?.suggestions) ? r.data.suggestions : [];

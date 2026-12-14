@@ -1,12 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as api from '../lib/api';
+import { prepareForScan } from '../lib/image';
 import { checkSale, type SaleVerdict } from '../lib/saleCheck';
 import { parseEntries, recordEntry, summarize, type SaleEntry } from '../lib/savings';
 import { colors, radius } from '../lib/theme';
 import type { ProductScanResult } from '../lib/types';
-import { Card, SectionTitle } from './ui';
+import { Card, SecondaryButton, SectionTitle } from './ui';
 
 const STORE_KEY = 'ss_sale_checks';
 const fmt = (n: number) => (n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
@@ -28,6 +31,8 @@ const TONE: Record<SaleVerdict, { color: string; tint: string }> = {
 export function SaleCheck({ r }: { r: ProductScanResult }) {
   const [tag, setTag] = useState('');
   const [was, setWas] = useState('');
+  const [readingTag, setReadingTag] = useState(false);
+  const [tagNotice, setTagNotice] = useState<string | null>(null);
   const outcome = useMemo(
     () =>
       checkSale({
@@ -66,10 +71,44 @@ export function SaleCheck({ r }: { r: ProductScanResult }) {
   const tally = useMemo(() => summarize(entries), [entries]);
   const good = outcome && (outcome.verdict === 'GREAT' || outcome.verdict === 'GOOD');
 
+  const scanTag = async () => {
+    if (readingTag) return;
+    setTagNotice(null);
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Camera access needed', 'Allow camera access in Settings to scan a shelf tag, or type the price in.');
+      return;
+    }
+    const picked = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (picked.canceled || !picked.assets[0]) return;
+    setReadingTag(true);
+    try {
+      const asset = picked.assets[0];
+      const img = await prepareForScan(asset.uri, asset.width);
+      const res = await api.readTag(img.base64, img.mimeType);
+      if (res.tagPrice != null) setTag(String(res.tagPrice));
+      if (res.wasPrice != null) setWas(String(res.wasPrice));
+      if (!res.ok || (res.tagPrice == null && res.wasPrice == null)) {
+        setTagNotice("Couldn't read the tag, type it in");
+      }
+    } catch {
+      setTagNotice("Couldn't read the tag, type it in");
+    } finally {
+      setReadingTag(false);
+    }
+  };
+
   return (
     <Card style={{ gap: 10 }}>
       <SectionTitle>Is this sale real?</SectionTitle>
-      <Text style={styles.hint}>{"Type the price on the tag to compare it with SwiftScan's estimate."}</Text>
+      <Text style={styles.hint}>{"Type the price on the tag or snap a photo to compare with SwiftScan's estimate."}</Text>
+      <SecondaryButton
+        title={readingTag ? 'Reading tag…' : 'Scan the tag'}
+        onPress={scanTag}
+        disabled={readingTag}
+        icon={<Ionicons name="camera-outline" size={18} color={colors.textMuted} />}
+      />
+      {tagNotice ? <Text style={styles.tagNotice}>{tagNotice}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={styles.label}>Price on the tag</Text>
@@ -103,6 +142,7 @@ export function SaleCheck({ r }: { r: ProductScanResult }) {
 
 const styles = StyleSheet.create({
   hint: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  tagNotice: { color: colors.amber, fontSize: 12, fontWeight: '600' },
   label: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   input: {
     color: colors.text,

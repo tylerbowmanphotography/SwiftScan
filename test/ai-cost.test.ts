@@ -506,4 +506,38 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     assert.equal(limited.status, 429);
     assert.equal(limited.json.success, false);
   });
+
+  test("POST /api/read-tag parses printed tag prices lite-first, keeps nulls on garbage, and rate limits", async () => {
+    const models: string[] = [];
+    let claudeCalled = false;
+    ai.setAiProvidersForTests({
+      gemini: async (model) => {
+        models.push(model);
+        if (models.length === 1) return { text: JSON.stringify({ tagPrice: 19.99, wasPrice: 29.99 }), response: {} };
+        return { text: JSON.stringify({ tagPrice: "not a price", wasPrice: -5 }), response: {} };
+      },
+      anthropic: async () => {
+        claudeCalled = true;
+        return JSON.stringify({ tagPrice: 1, wasPrice: 2 });
+      },
+    });
+    const jpeg = solidJpeg(200, 100);
+    const ok = await post("/api/read-tag", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(ok.status, 200, ok.text);
+    assert.equal(ok.json.success, true);
+    assert.equal(ok.json.tagPrice, 19.99);
+    assert.equal(ok.json.wasPrice, 29.99);
+    assert.deepEqual(models, [LITE_MODEL]);
+    assert.equal(claudeCalled, false);
+
+    const garbage = await post("/api/read-tag", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(garbage.status, 200, garbage.text);
+    assert.equal(garbage.json.tagPrice, null);
+    assert.equal(garbage.json.wasPrice, null);
+
+    process.env.AI_AUX_PER_HOUR = "2";
+    const blocked = await post("/api/read-tag", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.json.success, false);
+  });
 });
