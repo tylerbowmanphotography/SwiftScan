@@ -1313,6 +1313,62 @@ Return ONLY valid JSON: {"tagPrice": null, "wasPrice": null}`;
   }
 });
 
+app.post(["/api/read-shelf", "/api/read-shelf/"], async (req, res) => {
+  if (await blockAuxAi(req, res, "model")) return;
+  const image = readScanImage(req.body?.imageBase64, req.body?.mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  if (!image.hasPhoto) {
+    return res.status(400).json({ success: false, error: "Photo required." });
+  }
+  if (!resolveGeminiKey().key && !aiProviderHooks()?.gemini) {
+    return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+  }
+  const small = downscaleJpegBase64(image.cleanBase64, PHOTO_FIRST_EDGE);
+  const data = small.shrunk ? small.data : image.cleanBase64;
+  const mime = small.shrunk ? "image/jpeg" : image.detectedMimeType;
+  const prompt = `List up to 12 clearly legible products and their printed prices from this store shelf, endcap, or receipt photo.
+For each visible item:
+- "name": the product name or receipt description as printed (clean text, max 120 chars).
+- "price": the current / sale / paid price printed for that item, or null if not clearly visible.
+- "wasPrice": the crossed-out / "was" / regular price if printed, otherwise null.
+Rules:
+- Only report products and prices clearly visible and legible in the photo. Never guess, calculate, or invent an item or price.
+Return ONLY valid JSON: {"items": [{"name": "Example Product", "price": 12.99, "wasPrice": null}]}`;
+  try {
+    const { text } = await generateWithFallbackRaw(
+      { contents: { parts: [{ inlineData: { mimeType: mime, data } }, { text: prompt }] }, config: { responseMimeType: "application/json" } },
+      {
+        deadline: Date.now() + 25_000,
+        perModelMs: 15_000,
+        models: modelsForScan(false),
+        purpose: "read-shelf",
+        accept: (t) => { extractAndParseJSON(t); },
+      },
+    );
+    const parsed = extractAndParseJSON(text);
+    const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+    const items: { name: string; price: number | null; wasPrice: number | null }[] = [];
+    for (const row of rawItems) {
+      if (!row || typeof row !== "object") continue;
+      const name = typeof row.name === "string" ? row.name.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+      if (!name) continue;
+      items.push({
+        name,
+        price: readPrice(row.price) ?? null,
+        wasPrice: readPrice(row.wasPrice) ?? null,
+      });
+      if (items.length >= 12) break;
+    }
+    return res.json({ success: true, items });
+  } catch (err: any) {
+    if (err instanceof GeminiNotConfiguredError) {
+      return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+    }
+    console.warn("Read shelf failed:", redactSecrets(String(err?.message || err)).slice(0, 200));
+    return res.status(502).json({ success: false, error: "Couldn't read the shelf photo. Try getting closer to the tags." });
+  }
+});
+
 // Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
 registerPricePageRoutes(app);
 
@@ -1324,6 +1380,7 @@ function sendApiNotFound(req: express.Request, res: express.Response) {
       "/api/health",
       "/api/lookup",
       "/api/read-tag",
+      "/api/read-shelf",
       "/api/scan",
       "/api/ask",
       "/api/coupons",

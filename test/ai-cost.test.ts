@@ -540,4 +540,43 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     assert.equal(blocked.status, 429);
     assert.equal(blocked.json.success, false);
   });
+
+  test("POST /api/read-shelf validates photo, calls Gemini once with read-shelf, and never invents prices", async () => {
+    const missing = await post("/api/read-shelf", {});
+    assert.equal(missing.status, 400);
+    assert.equal(missing.json.success, false);
+
+    const models: string[] = [];
+    let claudeCalled = false;
+    ai.setAiProvidersForTests({
+      gemini: async (model) => {
+        models.push(model);
+        return {
+          text: JSON.stringify({
+            items: [
+              { name: "Clearance Blender 48 oz", price: 24.99, wasPrice: 49.99 },
+              { name: "Toaster", price: "unclear", wasPrice: null },
+              { name: "   ", price: 9.99, wasPrice: null },
+            ],
+          }),
+          response: {},
+        };
+      },
+      anthropic: async () => {
+        claudeCalled = true;
+        return JSON.stringify({ items: [] });
+      },
+    });
+
+    const jpeg = solidJpeg(200, 100);
+    const res = await post("/api/read-shelf", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.success, true);
+    assert.deepEqual(res.json.items, [
+      { name: "Clearance Blender 48 oz", price: 24.99, wasPrice: 49.99 },
+      { name: "Toaster", price: null, wasPrice: null },
+    ]);
+    assert.deepEqual(models, [LITE_MODEL]);
+    assert.equal(claudeCalled, false);
+  });
 });

@@ -117,6 +117,10 @@ export default function Home() {
             <Ionicons name="search" size={20} color="#f9a8d4" />
             <Text style={styles.ghostText}>Search by name</Text>
           </Pressable>
+          <Pressable onPress={() => router.push('/shelf')} accessibilityRole="button" style={({ pressed }) => [styles.ghostBtn, pressed && { backgroundColor: 'rgba(255,255,255,0.14)' }]}>
+            <Ionicons name="receipt-outline" size={20} color="#f9a8d4" />
+            <Text style={styles.ghostText}>Scan a shelf or receipt</Text>
+          </Pressable>
 
           <View style={styles.checks}>
             {['Free to start', 'Barcode database lookups'].map((t) => (

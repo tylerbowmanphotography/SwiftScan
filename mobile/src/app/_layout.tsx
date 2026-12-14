@@ -31,6 +31,7 @@ export default function RootLayout() {
           <Stack.Screen name="deals" options={{ title: 'Coupons & deals' }} />
           <Stack.Screen name="compare" options={{ title: 'Compare items' }} />
           <Stack.Screen name="trip" options={{ title: 'Cart Check' }} />
+          <Stack.Screen name="shelf" options={{ title: 'Shelf & receipt check' }} />
           <Stack.Screen name="pro" options={{ title: 'SwiftScan Pro', presentation: 'modal' }} />
         </Stack>
         <SiriBridge />

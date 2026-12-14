@@ -147,6 +147,30 @@ export async function readTag(
   return { ok: false, tagPrice: null, wasPrice: null, error: r.data?.error || "Couldn't read the tag, type it in" };
 }
 
+export interface ShelfItem {
+  name: string;
+  price: number | null;
+  wasPrice: number | null;
+}
+
+export async function readShelf(
+  imageBase64: string,
+  mimeType = 'image/jpeg',
+): Promise<{ ok: boolean; items: ShelfItem[]; error?: string }> {
+  const r = await post('/api/read-shelf', { imageBase64, mimeType }, 30000);
+  if (r.ok && r.data?.success && Array.isArray(r.data.items)) {
+    const items: ShelfItem[] = r.data.items
+      .filter((x: any) => x && typeof x.name === 'string' && x.name.trim())
+      .map((x: any) => ({
+        name: String(x.name).trim(),
+        price: typeof x.price === 'number' && Number.isFinite(x.price) ? x.price : null,
+        wasPrice: typeof x.wasPrice === 'number' && Number.isFinite(x.wasPrice) ? x.wasPrice : null,
+      }));
+    return { ok: true, items };
+  }
+  return { ok: false, items: [], error: r.data?.error || "Couldn't read items from that photo." };
+}
+
 export async function autocomplete(query: string): Promise<string[]> {
   const r = await post('/api/autocomplete', { query }, 10000);
   return Array.isArray(r.data?.suggestions) ? r.data.suggestions : [];
