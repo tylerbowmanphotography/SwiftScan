@@ -15,6 +15,7 @@ import { getAffiliateConfig, getAffiliateUrl, hasAffiliateIds } from '../lib/aff
 import * as api from '../lib/api';
 import { enablePushAlerts } from '../lib/push';
 import { useApp } from '../lib/store';
+import { tripItemId } from '../lib/tripCart';
 import { starFills } from '../lib/stars';
 import { colors, money, NEUTRAL_RATING, radius, ratingStyle } from '../lib/theme';
 import type { ProductScanResult } from '../lib/types';
@@ -22,7 +23,7 @@ import { unitPriceLabel } from '../lib/unitPrice';
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getItem, updateItem, config, user } = useApp();
+  const { getItem, updateItem, trip, addToTrip, config, user } = useApp();
   const insets = useSafeAreaInsets();
   const item = id ? getItem(id) : undefined;
 
@@ -36,6 +37,7 @@ export default function ResultScreen() {
   }
 
   const r = item.scanResult;
+  const inTrip = trip.some((t) => t.id === tripItemId(r.productName));
   const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   const unitPrice = unitPriceLabel(r.goodPrice ?? r.msrp, r.productName);
   const ident = r.identification;
@@ -117,6 +119,15 @@ export default function ResultScreen() {
             onPress={() => router.push({ pathname: '/compare', params: { aId: item.id } })}
             style={{ flex: 1, height: 44 }}
             icon={<Ionicons name="git-compare-outline" size={17} color={colors.textMuted} />}
+          />
+          <SecondaryButton
+            title={inTrip ? 'In trip · View' : 'Add to trip'}
+            onPress={() => {
+              if (!inTrip) addToTrip(r);
+              router.push('/trip');
+            }}
+            style={{ flex: 1, height: 44 }}
+            icon={<Ionicons name={inTrip ? 'cart' : 'cart-outline'} size={17} color={inTrip ? colors.pink400 : colors.textMuted} />}
           />
         </View>
 

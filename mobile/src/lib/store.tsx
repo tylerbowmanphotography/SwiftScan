@@ -1,10 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
+import {
+  parseTripItems,
+  removeTripItem,
+  tripItemFromScan,
+  updateTripShelf,
+  upsertTripItem,
+  type TripItem,
+} from './tripCart';
 import type { ProductScanResult, SavedScanItem } from './types';
 import { syncPriceWidget } from './widgetSync';
 
 const HISTORY_KEY = 'swiftscan:history:v1';
+const TRIP_KEY = 'swiftscan:trip:v1';
 const SYNCED_FOR_KEY = 'swiftscan:synced-for';
 const MAX_HISTORY = 100;
 
@@ -15,6 +24,7 @@ interface AppState {
   usage: api.Usage | null;
   user: api.AccountUser | null;
   history: SavedScanItem[];
+  trip: TripItem[];
   ready: boolean;
   refreshConfig: () => Promise<void>;
   setUsage: (u: api.Usage | undefined) => void;
@@ -23,6 +33,10 @@ interface AppState {
   removeItem: (id: string) => void;
   clearHistory: () => void;
   getItem: (id: string) => SavedScanItem | undefined;
+  addToTrip: (result: ProductScanResult, shelfPrice?: number) => void;
+  updateTripShelfPrice: (id: string, shelfPrice?: number) => void;
+  removeFromTrip: (id: string) => void;
+  clearTrip: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -47,6 +61,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<api.AppConfig | null>(null);
   const [usage, setUsageState] = useState<api.Usage | null>(null);
   const [history, setHistory] = useState<SavedScanItem[]>([]);
+  const [trip, setTrip] = useState<TripItem[]>([]);
   const [ready, setReady] = useState(false);
   const user = config?.user ?? null;
   const loaded = useRef(false);
@@ -64,8 +79,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(HISTORY_KEY);
-        if (raw) setHistory(JSON.parse(raw));
+        const [rawHistory, rawTrip] = await Promise.all([AsyncStorage.getItem(HISTORY_KEY), AsyncStorage.getItem(TRIP_KEY)]);
+        if (rawHistory) setHistory(JSON.parse(rawHistory));
+        if (rawTrip) setTrip(parseTripItems(rawTrip));
       } catch {}
       loaded.current = true;
       setReady(true);
@@ -83,6 +99,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pushTimer.current = setTimeout(() => api.saveServerItems(history), 1200);
     }
   }, [history, user]);
+
+  useEffect(() => {
+    if (!loaded.current) return;
+    AsyncStorage.setItem(TRIP_KEY, JSON.stringify(trip)).catch(() => {});
+  }, [trip]);
 
   // Home Screen widget: last price check and today's quota, via the App Group.
   useEffect(() => {
@@ -135,6 +156,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearHistory = useCallback(() => setHistory((h) => h.filter((x) => x.isBookmarked)), []);
   const getItem = useCallback((id: string) => history.find((x) => x.id === id), [history]);
 
+  const addToTrip = useCallback((result: ProductScanResult, shelfPrice?: number) => {
+    setTrip((prev) => upsertTripItem(prev, tripItemFromScan(result, shelfPrice)));
+  }, []);
+  const updateTripShelfPrice = useCallback((id: string, shelfPrice?: number) => {
+    setTrip((prev) => updateTripShelf(prev, id, shelfPrice));
+  }, []);
+  const removeFromTrip = useCallback((id: string) => {
+    setTrip((prev) => removeTripItem(prev, id));
+  }, []);
+  const clearTrip = useCallback(() => setTrip([]), []);
+
   const signOut = useCallback(async () => {
     await api.logout();
     syncedEmail.current = null;
@@ -142,8 +174,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [refreshConfig]);
 
   const value = useMemo<AppState>(
-    () => ({ config, usage, user, history, ready, refreshConfig, setUsage, addScan, updateItem, removeItem, clearHistory, getItem, signOut }),
-    [config, usage, user, history, ready, refreshConfig, setUsage, addScan, updateItem, removeItem, clearHistory, getItem, signOut],
+    () => ({
+      config,
+      usage,
+      user,
+      history,
+      trip,
+      ready,
+      refreshConfig,
+      setUsage,
+      addScan,
+      updateItem,
+      removeItem,
+      clearHistory,
+      getItem,
+      addToTrip,
+      updateTripShelfPrice,
+      removeFromTrip,
+      clearTrip,
+      signOut,
+    }),
+    [
+      config,
+      usage,
+      user,
+      history,
+      trip,
+      ready,
+      refreshConfig,
+      setUsage,
+      addScan,
+      updateItem,
+      removeItem,
+      clearHistory,
+      getItem,
+      addToTrip,
+      updateTripShelfPrice,
+      removeFromTrip,
+      clearTrip,
+      signOut,
+    ],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

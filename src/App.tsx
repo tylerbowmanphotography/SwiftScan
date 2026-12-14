@@ -20,6 +20,7 @@ import { decodeShare } from './utils/giftList';
 import { CameraScannerModal, type LookupPreview } from './components/CameraScannerModal';
 import { ProductResultView } from './components/ProductResultView';
 import { ScanHistoryDrawer } from './components/ScanHistoryDrawer';
+import { TripDrawer } from './components/TripDrawer';
 import { ManualSearchModal } from './components/ManualSearchModal';
 import { UpgradeModal } from './components/UpgradeModal';
 import { Footer } from './components/Footer';
@@ -31,6 +32,15 @@ import { SAMPLE_PRESETS } from './data/samplePresets';
 import { searchQueryForPreset } from './utils/searchQuery';
 import { toPublicError } from './utils/publicError';
 import { formatUsd } from './utils/money';
+import {
+  parseTripItems,
+  removeTripItem,
+  tripItemFromScan,
+  tripItemId,
+  updateTripShelf,
+  upsertTripItem,
+  type TripItem,
+} from './utils/tripCart';
 import {
   validateAndOptimizeImage,
   validateSearchQuery,
@@ -196,6 +206,23 @@ export default function App() {
       console.warn('LocalStorage save failed:', e);
     }
   }, [savedItems]);
+
+  const [tripItems, setTripItems] = useState<TripItem[]>(() => {
+    try {
+      return parseTripItems(localStorage.getItem('swiftscan:trip:v1'));
+    } catch {
+      return [];
+    }
+  });
+  const [isTripOpen, setIsTripOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('swiftscan:trip:v1', JSON.stringify(tripItems));
+    } catch {
+      /* ignore storage failure */
+    }
+  }, [tripItems]);
 
   // Account sync: when signed in, saved items follow the account across devices.
   useEffect(() => {
@@ -662,6 +689,8 @@ export default function App() {
       <Header
         onOpenScanner={() => setIsScannerOpen(true)}
         onOpenHistory={() => setIsHistoryOpen(true)}
+        onOpenTrip={() => setIsTripOpen(true)}
+        tripCount={tripItems.length}
         onOpenSearch={() => setIsSearchOpen(true)}
         savedCount={savedItems.length}
         isDarkMode={isDarkMode}
@@ -813,6 +842,11 @@ export default function App() {
             salePrefill={salePrefill}
             onSalePrefillUsed={() => setSalePrefill(null)}
             history={savedItems}
+            inTrip={tripItems.some((t) => t.id === tripItemId(currentScanResult.productName))}
+            onAddToTrip={() => {
+              setTripItems((prev) => upsertTripItem(prev, tripItemFromScan(currentScanResult)));
+              setIsTripOpen(true);
+            }}
           />
         ) : !isLoading ? (
           /* Landing: hero, how it works, samples, features, Pro */
@@ -1049,6 +1083,17 @@ export default function App() {
               ? 'Sign in to get an email when the price drops. Without signing in, this only shows a banner while the app is open.'
               : undefined
         }
+      />
+
+      {/* In-store Cart Check Trip Drawer */}
+      <TripDrawer
+        isOpen={isTripOpen}
+        onClose={() => setIsTripOpen(false)}
+        items={tripItems}
+        onUpdateShelfPrice={(id, price) => setTripItems((prev) => updateTripShelf(prev, id, price))}
+        onRemoveItem={(id) => setTripItems((prev) => removeTripItem(prev, id))}
+        onClear={() => setTripItems([])}
+        onScanMore={() => setIsScannerOpen(true)}
       />
     </div>
   );

@@ -38,7 +38,7 @@ const VERDICTS = ['Steal', 'Good deal', 'Fair', 'Overpriced'];
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { history, usage, user, config } = useApp();
+  const { history, trip, usage, user, config } = useApp();
   const { run, busy } = useRunScan();
   const iap = useIap();
   const recent = history.slice(0, 3);
@@ -63,11 +63,12 @@ export default function Home() {
             Swift<Text style={{ color: colors.pink400 }}>Scan</Text>
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
           {config?.accounts?.enabled !== false ? (
             <HeaderButton icon={user ? 'person' : 'person-outline'} label="Account" onPress={() => router.push('/account')} active={!!user} />
           ) : null}
           <HeaderButton icon="search-outline" label="Search" onPress={() => router.push('/search')} />
+          <HeaderButton icon="cart-outline" label="Cart Check" onPress={() => router.push('/trip')} badge={trip.length} active={trip.length > 0} />
           <HeaderButton icon="pricetags-outline" label="Deals" onPress={() => router.push('/deals')} />
           <HeaderButton icon="time-outline" label="History" onPress={() => router.push('/history')} />
         </View>
@@ -239,10 +240,27 @@ export default function Home() {
   );
 }
 
-function HeaderButton({ icon, label, onPress, active }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; active?: boolean }) {
+function HeaderButton({
+  icon,
+  label,
+  onPress,
+  active,
+  badge,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  label: string;
+  onPress: () => void;
+  active?: boolean;
+  badge?: number;
+}) {
   return (
     <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={4} style={({ pressed }) => [styles.headerBtn, pressed && { backgroundColor: colors.ink700 }]}>
-      <Ionicons name={icon} size={19} color={active ? colors.pink400 : colors.text} />
+      <Ionicons name={icon} size={18} color={active ? colors.pink400 : colors.text} />
+      {badge && badge > 0 ? (
+        <View style={styles.headerBadge}>
+          <Text style={styles.headerBadgeText}>{badge > 9 ? '9+' : badge}</Text>
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -278,7 +296,20 @@ const styles = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   brandText: { color: colors.text, fontSize: 21, fontWeight: '900', letterSpacing: -0.5 },
-  headerBtn: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink900, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  headerBtn: { width: 37, height: 37, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink900, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  headerBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.pink600,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  headerBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   usagePill: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, paddingHorizontal: 16, height: 46, borderRadius: 14, backgroundColor: colors.ink900, borderWidth: 1, borderColor: colors.line },
   dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.emerald },
   goPro: { color: colors.pink400, fontSize: 14, fontWeight: '800', textDecorationLine: 'underline' },

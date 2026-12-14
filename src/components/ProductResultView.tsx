@@ -28,7 +28,8 @@ import {
   BrainCircuit,
   MapPin,
   AlertTriangle,
-  Scale
+  Scale,
+  ShoppingCart
 } from 'lucide-react';
 import {
   LineChart,
@@ -97,6 +98,8 @@ interface ProductResultViewProps {
   salePrefill?: { tag: string; was: string } | null;
   onSalePrefillUsed?: () => void;
   history?: SavedScanItem[];
+  onAddToTrip?: () => void;
+  inTrip?: boolean;
 }
 
 export const ProductResultView: React.FC<ProductResultViewProps> = ({
@@ -111,6 +114,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   salePrefill,
   onSalePrefillUsed,
   history = [],
+  onAddToTrip,
+  inTrip = false,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -448,6 +453,22 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
               <Scale size={15} />
               <span>Compare</span>
             </button>
+
+            {onAddToTrip && (
+              <button
+                type="button"
+                onClick={onAddToTrip}
+                className={`px-4 min-h-11 rounded-xl text-sm font-bold whitespace-nowrap transition-colors border flex items-center gap-2 ${
+                  inTrip
+                    ? 'bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-300 border-pink-200 dark:border-pink-800/60'
+                    : 'bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-200/60 dark:border-slate-700/60'
+                }`}
+                title="Add to Cart Check trip list"
+              >
+                <ShoppingCart size={15} />
+                <span>{inTrip ? 'In Trip' : 'Add to trip'}</span>
+              </button>
+            )}
           </div>
 
           <button

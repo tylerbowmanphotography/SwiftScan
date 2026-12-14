@@ -1,9 +1,11 @@
 import React from 'react';
-import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound } from 'lucide-react';
+import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound, ShoppingCart } from 'lucide-react';
 
 interface HeaderProps {
   onOpenScanner: () => void;
   onOpenHistory: () => void;
+  onOpenTrip?: () => void;
+  tripCount?: number;
   onOpenSearch: () => void;
   savedCount: number;
   isDarkMode: boolean;
@@ -16,6 +18,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   onOpenScanner,
   onOpenHistory,
+  onOpenTrip,
+  tripCount = 0,
   onOpenSearch,
   savedCount,
   isDarkMode,
@@ -113,6 +117,23 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             )}
           </button>
+
+          {onOpenTrip && (
+            <button
+              type="button"
+              onClick={onOpenTrip}
+              className="ss-icon-btn relative"
+              title="Open Cart Check trip list"
+              aria-label="Open Cart Check trip list"
+            >
+              <ShoppingCart size={19} className={tripCount > 0 ? 'text-pink-600 dark:text-pink-300' : ''} aria-hidden />
+              {tripCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-[10px] font-extrabold text-white shadow">
+                  {tripCount}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
