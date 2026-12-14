@@ -1245,14 +1245,6 @@ app.post(["/api/local-stores", "/api/local-stores/"], async (req, res) => {
   return res.json({ success: true, stores: [], mapsUrl: mapsSearchUrl(productName, location) });
 });
 
-function getDefaultLocalStores(productName: string) {
-  return [
-    { name: "Best Buy", address: "100 Retail Pkwy", reason: `Carries top brands in consumer tech & ${productName}.` },
-    { name: "Target", address: "250 Shopping Plaza", reason: "In-stock inventory for popular electronics and home goods." },
-    { name: "Walmart Supercenter", address: "500 Commercial Rd", reason: "Competitive in-store pricing and everyday low rates." }
-  ];
-}
-
 // Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
 registerPricePageRoutes(app);
 

@@ -513,6 +513,7 @@ ${imageMeta}
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(desc)}">
 <meta name="robots" content="${indexable ? "index,follow" : "noindex,follow"}">
+<meta name="apple-itunes-app" content="app-id=6823987573">
 <meta name="theme-color" content="#db2777">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script type="application/ld+json">${ld}</script>
@@ -545,7 +546,7 @@ ${image}
 ${shown ? `<p class="est">AI estimate</p><p class="range">${escapeHtml(shown)}</p>` : `<p>No price estimate is stored for this item yet.</p>`}
 <p>Checked ${escapeHtml(checked)}.</p>
 ${stale ? `<p class="note">This estimate is from ${escapeHtml(checked)} and may be out of date.</p>` : ""}
-<p><a class="cta" href="/?scan=1">Check another price</a>${showRefresh ? `<a class="cta ghost" href="${escapeHtml(refreshHref)}">Refresh price</a>` : ""}</p>
+<p><a class="cta" href="/?scan=1">Check another price</a>${showRefresh ? `<a class="cta ghost" href="${escapeHtml(refreshHref)}">Refresh price</a>` : ""}<a class="cta ghost" href="https://apps.apple.com/app/id6823987573" rel="noopener noreferrer">Get the iPhone app</a></p>
 ${ratingHtml}
 ${page.summary ? `<p>${escapeHtml(page.summary)}</p>` : ""}
 <h2>Stores</h2>

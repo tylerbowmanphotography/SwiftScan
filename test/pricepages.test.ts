@@ -120,6 +120,8 @@ test("price page meta, estimate label, store link, and JSON-LD omit fake offers 
   assert.ok(fresh.includes("Checked December 1, 2026."));
   assert.ok(!fresh.includes("Refresh price"));
   assert.ok(fresh.includes("Check another price"));
+  assert.ok(fresh.includes('<meta name="apple-itunes-app" content="app-id=6823987573">'));
+  assert.ok(fresh.includes('href="https://apps.apple.com/app/id6823987573"') && fresh.includes("Get the iPhone app"));
   assert.ok(fresh.includes("tag=auburnfamilyn-20"));
   assert.ok(!fresh.includes("tag=fake-20"));
   assert.ok(fresh.includes('href="/deals/amazon">check this store</a>'));
