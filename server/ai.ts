@@ -52,13 +52,19 @@ export function geminiDeadline(outerDeadlineMs: number, now: number, claudeConfi
   return outerDeadlineMs - reserveMs;
 }
 
+export interface AnthropicCallResult {
+  text: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
 export interface AiProviderHooks {
   gemini?: (
     model: string,
     params: { contents: any; config?: any },
     signal: AbortSignal,
   ) => Promise<{ text?: string; response?: any }>;
-  anthropic?: (contents: unknown, signal?: AbortSignal) => Promise<string>;
+  anthropic?: (contents: unknown, signal?: AbortSignal) => Promise<string | AnthropicCallResult>;
 }
 
 let providerHooks: AiProviderHooks | null = null;
@@ -189,7 +195,12 @@ function anthropicText(body: any): string {
     .trim();
 }
 
-async function postAnthropic(body: unknown, key: string, signal: AbortSignal | undefined, fetchImpl: typeof fetch): Promise<string> {
+function finiteToken(value: unknown): number | null {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+async function postAnthropic(body: unknown, key: string, signal: AbortSignal | undefined, fetchImpl: typeof fetch): Promise<AnthropicCallResult> {
   const res = await fetchImpl(ANTHROPIC_API_URL, {
     method: "POST",
     headers: {
@@ -215,16 +226,27 @@ async function postAnthropic(body: unknown, key: string, signal: AbortSignal | u
   }
   const text = anthropicText(json);
   if (!text) throw new Error("Empty AI response text");
-  return text;
+  return {
+    text,
+    inputTokens: finiteToken(json?.usage?.input_tokens),
+    outputTokens: finiteToken(json?.usage?.output_tokens),
+  };
 }
 
 /**
- * One Claude Messages API call. Images use the same base64 payload as Gemini.
+ * One Claude Messages API call, including token counts from the API usage object.
+ * Images use the same base64 payload as Gemini.
  * A model that rejects `thinking: disabled` is retried once without that field.
  * 429 / 5xx are not retried (that would bill Claude twice).
  */
-export async function callAnthropic(contents: unknown, signal?: AbortSignal, fetchImpl?: typeof fetch): Promise<string> {
-  if (!fetchImpl && providerHooks?.anthropic) return providerHooks.anthropic(contents, signal);
+export async function callAnthropicDetailed(contents: unknown, signal?: AbortSignal, fetchImpl?: typeof fetch): Promise<AnthropicCallResult> {
+  if (!fetchImpl && providerHooks?.anthropic) {
+    const value = await providerHooks.anthropic(contents, signal);
+    if (typeof value === "string") return { text: value, inputTokens: null, outputTokens: null };
+    const text = String(value?.text || "");
+    if (!text.trim()) throw new Error("Empty AI response text");
+    return { text, inputTokens: finiteToken(value?.inputTokens), outputTokens: finiteToken(value?.outputTokens) };
+  }
   const key = anthropicApiKey();
   if (!key) throw new Error("ANTHROPIC_API_KEY is not configured");
   const content = toAnthropicUserContent(contents);
@@ -243,6 +265,10 @@ export async function callAnthropic(contents: unknown, signal?: AbortSignal, fet
     }
     throw err;
   }
+}
+
+export async function callAnthropic(contents: unknown, signal?: AbortSignal, fetchImpl?: typeof fetch): Promise<string> {
+  return (await callAnthropicDetailed(contents, signal, fetchImpl)).text;
 }
 
 /** Pull a JSON object out of a model reply, including markdown fences. */
