@@ -24,7 +24,12 @@ const realStripe = new Stripe("sk_test_dummy");
 const stripeCalls: { checkout: any[]; portal: any[]; canceled: string[] } = { checkout: [], portal: [], canceled: [] };
 mono.setStripeForTests({
   webhooks: realStripe.webhooks,
-  prices: { retrieve: async (id: string) => ({ id, unit_amount: 499, currency: "usd", recurring: { interval: "month" } }) },
+  prices: {
+    retrieve: async (id: string) =>
+      id === "price_annual_test"
+        ? { id, unit_amount: 2999, currency: "usd", recurring: { interval: "year" } }
+        : { id, unit_amount: 499, currency: "usd", recurring: { interval: "month" } },
+  },
   checkout: {
     sessions: {
       create: async (p: any) => (stripeCalls.checkout.push(p), { url: "https://checkout.stripe.test/c/1" }),
@@ -759,4 +764,45 @@ test("push: register needs sign-in and a valid token; alert hit sends a push; de
   }
 
   assert.equal((await c.post("/api/account/delete", { confirm: true })).status, 200);
+});
+
+test("annual Pro plan: uses STRIPE_ANNUAL_PRICE_ID when set, falls back to monthly when unset", async () => {
+  const db = new MemoryStore();
+  setStoreForTests(db);
+  const c = new Client();
+  await signIn(c, "annual@example.com");
+
+  const prevAnnual = process.env.STRIPE_ANNUAL_PRICE_ID;
+  try {
+    delete process.env.STRIPE_ANNUAL_PRICE_ID;
+    const cfgUnset = await c.get("/api/config");
+    assert.equal(cfgUnset.status, 200);
+    assert.equal(cfgUnset.json.paid.annualPrice, null);
+
+    stripeCalls.checkout.length = 0;
+    const fallbackCo = await c.post("/api/checkout", { plan: "annual" });
+    assert.equal(fallbackCo.status, 200);
+    assert.equal(stripeCalls.checkout[0].line_items[0].price, "price_test");
+    assert.equal(stripeCalls.checkout[0].metadata.plan, "monthly");
+
+    process.env.STRIPE_ANNUAL_PRICE_ID = "price_annual_test";
+    const cfgSet = await c.get("/api/config");
+    assert.equal(cfgSet.status, 200);
+    assert.deepEqual(cfgSet.json.paid.annualPrice, { amount: 29.99, currency: "usd", interval: "year" });
+
+    stripeCalls.checkout.length = 0;
+    const annualCo = await c.post("/api/checkout", { plan: "annual" });
+    assert.equal(annualCo.status, 200);
+    assert.equal(stripeCalls.checkout[0].line_items[0].price, "price_annual_test");
+    assert.equal(stripeCalls.checkout[0].metadata.plan, "annual");
+    assert.equal(stripeCalls.checkout[0].subscription_data.metadata.plan, "annual");
+
+    stripeCalls.checkout.length = 0;
+    const unknownCo = await c.post("/api/checkout", { plan: "lifetime" });
+    assert.equal(unknownCo.status, 200);
+    assert.equal(stripeCalls.checkout[0].line_items[0].price, "price_test");
+  } finally {
+    if (prevAnnual === undefined) delete process.env.STRIPE_ANNUAL_PRICE_ID;
+    else process.env.STRIPE_ANNUAL_PRICE_ID = prevAnnual;
+  }
 });

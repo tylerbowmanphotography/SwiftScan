@@ -31,3 +31,21 @@ export function formatProPrice(price: ProPrice | null | undefined): FormattedPro
     : null;
   return { amount, interval, label: interval ? `${amount}/${interval}` : amount };
 }
+
+/** Integer savings percent comparing annual vs 12x monthly in the same currency, or null when not comparable. */
+export function annualSavingsPct(
+  monthly: ProPrice | null | undefined,
+  annual: ProPrice | null | undefined,
+): number | null {
+  if (!monthly || !annual) return null;
+  if (!Number.isFinite(monthly.amount) || monthly.amount <= 0) return null;
+  if (!Number.isFinite(annual.amount) || annual.amount <= 0) return null;
+  if (monthly.interval !== "month" || annual.interval !== "year") return null;
+  const curA = (monthly.currency || "usd").toLowerCase();
+  const curB = (annual.currency || "usd").toLowerCase();
+  if (curA !== curB) return null;
+  const yearlyMonthly = monthly.amount * 12;
+  if (!(annual.amount < yearlyMonthly)) return null;
+  const pct = Math.round(((yearlyMonthly - annual.amount) / yearlyMonthly) * 100);
+  return pct > 0 ? pct : null;
+}

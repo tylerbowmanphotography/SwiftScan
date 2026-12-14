@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { resolveDark } from "../src/utils/theme";
 import { formatUsd } from "../src/utils/money";
 import { orderPriceTiers, readPrice } from "../src/utils/prices";
-import { formatProPrice, upgradeHeadline } from "../src/utils/proOffer";
+import { annualSavingsPct, formatProPrice, upgradeHeadline } from "../src/utils/proOffer";
 import { toPublicError } from "../src/utils/publicError";
 import { searchQueryForPreset } from "../src/utils/searchQuery";
 import { normalizeProductScanResult } from "../server/normalizeScan";
@@ -32,6 +32,26 @@ test("pro price label comes from the amount passed in", () => {
   assert.equal(formatProPrice({ amount: 4.99, currency: "usd", interval: "month" })?.label, "$4.99/month");
   assert.equal(formatProPrice(null), null);
   assert.equal(formatProPrice({ amount: 0, interval: "month" }), null);
+});
+
+test("annualSavingsPct computes savings only from comparable positive month and year prices", () => {
+  assert.equal(
+    annualSavingsPct({ amount: 4.99, currency: "usd", interval: "month" }, { amount: 29.99, currency: "usd", interval: "year" }),
+    50,
+  );
+  assert.equal(
+    annualSavingsPct({ amount: 4.99, currency: "usd", interval: "month" }, { amount: 29.99, currency: "eur", interval: "year" }),
+    null,
+  );
+  assert.equal(
+    annualSavingsPct({ amount: 4.99, currency: "usd", interval: "month" }, { amount: 59.88, currency: "usd", interval: "year" }),
+    null,
+  );
+  assert.equal(
+    annualSavingsPct({ amount: 4.99, currency: "usd", interval: "week" }, { amount: 29.99, currency: "usd", interval: "year" }),
+    null,
+  );
+  assert.equal(annualSavingsPct(null, { amount: 29.99, currency: "usd", interval: "year" }), null);
 });
 
 test("normalizeProductScanResult does not invent prices", () => {

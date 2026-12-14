@@ -52,6 +52,7 @@ function getIpLimit(limit: number): number {
 const stripeConfig = () => ({
   secretKey: clean(process.env.STRIPE_SECRET_KEY),
   priceId: clean(process.env.STRIPE_PRICE_ID),
+  annualPriceId: clean(process.env.STRIPE_ANNUAL_PRICE_ID),
   webhookSecret: clean(process.env.STRIPE_WEBHOOK_SECRET),
 });
 
@@ -66,15 +67,15 @@ export interface StripePriceInfo {
   interval: string | null;
 }
 
-let proPriceCache: { at: number; value: StripePriceInfo | null } | null = null;
+const proPriceCache = new Map<string, { at: number; value: StripePriceInfo | null }>();
 
-/** Public Stripe price (amount in major units, billing interval). Null when Stripe is unset or the lookup fails. */
-export async function lookupProPrice(): Promise<StripePriceInfo | null> {
-  if (!isStripeEnabled()) return null;
-  if (proPriceCache && Date.now() - proPriceCache.at < 10 * 60_000) return proPriceCache.value;
+async function lookupPriceById(priceId: string): Promise<StripePriceInfo | null> {
+  if (!isStripeEnabled() || !priceId) return null;
+  const cached = proPriceCache.get(priceId);
+  if (cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   try {
     const stripe = await getStripe();
-    const price = await stripe.prices.retrieve(stripeConfig().priceId);
+    const price = await stripe.prices.retrieve(priceId);
     const cents = typeof price?.unit_amount === "number" ? price.unit_amount : Number(price?.unit_amount_decimal);
     const amount = Number.isFinite(cents) && cents > 0 ? Math.round(cents) / 100 : null;
     const value = amount
@@ -84,12 +85,22 @@ export async function lookupProPrice(): Promise<StripePriceInfo | null> {
           interval: price.recurring?.interval ? String(price.recurring.interval) : null,
         }
       : null;
-    proPriceCache = { at: Date.now(), value };
+    proPriceCache.set(priceId, { at: Date.now(), value });
     return value;
   } catch (err: any) {
     console.warn("Pro price lookup failed:", err?.message || err);
-    return proPriceCache?.value ?? null;
+    return cached?.value ?? null;
   }
+}
+
+/** Public Stripe price (amount in major units, billing interval). Null when Stripe is unset or the lookup fails. */
+export async function lookupProPrice(): Promise<StripePriceInfo | null> {
+  return lookupPriceById(stripeConfig().priceId);
+}
+
+/** Optional annual Stripe price. Null when STRIPE_ANNUAL_PRICE_ID is unset, Stripe is off, or lookup fails. */
+export async function lookupAnnualProPrice(): Promise<StripePriceInfo | null> {
+  return lookupPriceById(stripeConfig().annualPriceId);
 }
 
 /**
@@ -498,7 +509,7 @@ export function registerMonetizationRoutes(app: Express) {
     const detail = await getUsageDetail(req, res);
     recordOpen(req);
     const { email, source: _s, ...usage } = detail;
-    const proPrice = await lookupProPrice();
+    const [proPrice, annualPrice] = await Promise.all([lookupProPrice(), lookupAnnualProPrice()]);
     res.json({
       affiliate: {
         amazonTag: a.amazonTag || null,
@@ -509,7 +520,7 @@ export function registerMonetizationRoutes(app: Express) {
       },
       // comingSoon stays false: with sales off the apps show no upgrade offer at all.
       // price is the live Stripe amount when the lookup works, otherwise null.
-      paid: { enabled: isProSalesOpen(), comingSoon: false, price: proPrice },
+      paid: { enabled: isProSalesOpen(), comingSoon: false, price: proPrice, annualPrice },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
       user: email ? { email, isPro: usage.isPro, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,
@@ -527,10 +538,15 @@ export function registerMonetizationRoutes(app: Express) {
       });
     }
     try {
+      const cfg = stripeConfig();
+      const plan = req.body?.plan === "annual" && cfg.annualPriceId ? "annual" : "monthly";
+      const priceId = plan === "annual" ? cfg.annualPriceId : cfg.priceId;
       const params: any = {
         mode: "subscription",
-        line_items: [{ price: stripeConfig().priceId, quantity: 1 }],
+        line_items: [{ price: priceId, quantity: 1 }],
         allow_promotion_codes: true,
+        metadata: { plan },
+        subscription_data: { metadata: { plan } },
       };
       const origin = appOrigin(req);
       params.success_url = `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
@@ -550,8 +566,8 @@ export function registerMonetizationRoutes(app: Express) {
         if (customer) params.customer = customer;
         else params.customer_email = email;
         params.client_reference_id = email;
-        params.metadata = { email };
-        params.subscription_data = { metadata: { email } };
+        params.metadata = { email, plan };
+        params.subscription_data = { metadata: { email, plan } };
       }
 
       const stripe = await getStripe();

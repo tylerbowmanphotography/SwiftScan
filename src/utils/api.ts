@@ -42,7 +42,7 @@ export interface ProPriceInfo {
 
 export interface AppConfig {
   affiliate: AffiliateConfig;
-  paid: { enabled: boolean; comingSoon: boolean; price?: ProPriceInfo | null };
+  paid: { enabled: boolean; comingSoon: boolean; price?: ProPriceInfo | null; annualPrice?: ProPriceInfo | null };
   accounts?: { enabled: boolean };
   user?: AccountUser | null;
   usage: Usage;
@@ -83,9 +83,14 @@ export async function loadConfig(): Promise<AppConfig | null> {
   }
 }
 
-export async function startCheckout(): Promise<{ url?: string; comingSoon?: boolean; signInRequired?: boolean; error?: string }> {
+export async function startCheckout(plan?: 'monthly' | 'annual'): Promise<{ url?: string; comingSoon?: boolean; signInRequired?: boolean; error?: string }> {
   try {
-    const res = await fetch('/api/checkout', { method: 'POST', credentials: 'same-origin' });
+    const res = await fetch('/api/checkout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: plan ? { 'Content-Type': 'application/json' } : undefined,
+      body: plan ? JSON.stringify({ plan }) : undefined,
+    });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) return { url: data.url };
     return { comingSoon: !!data.comingSoon, signInRequired: data.code === 'SIGN_IN_REQUIRED', error: data.error || 'Checkout is unavailable right now.' };

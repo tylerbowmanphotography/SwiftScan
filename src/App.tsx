@@ -994,6 +994,7 @@ export default function App() {
         remaining={limitModal?.message ? 0 : usage?.remaining}
         paidEnabled={!!appConfig?.paid.enabled}
         price={appConfig?.paid.price}
+        annualPrice={appConfig?.paid.annualPrice}
         scanned={currentScanResult ? { name: currentScanResult.productName, imageUrl: lastCapturedImage || currentScanResult.identification?.imageUrl } : savedItems[0] ? { name: savedItems[0].scanResult.productName, imageUrl: savedItems[0].thumbnailUrl } : null}
         onClose={() => { setLimitModal(null); setErrorMessage(null); }}
         onSignInRequired={() => setAccountModal({ reason: 'Sign in with your email first so Pro follows you to any device.' })}

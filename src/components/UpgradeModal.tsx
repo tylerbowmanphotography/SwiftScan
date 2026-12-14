@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, X, Loader2 } from 'lucide-react';
 import { startCheckout } from '../utils/api';
-import { formatProPrice, upgradeHeadline, type ProPrice } from '../utils/proOffer';
+import { annualSavingsPct, formatProPrice, upgradeHeadline, type ProPrice } from '../utils/proOffer';
 
 interface ScannedItem {
   name: string;
@@ -16,6 +16,8 @@ interface Props {
   paidEnabled: boolean;
   /** Stripe price from /api/config. Omitted when the lookup failed. */
   price?: ProPrice | null;
+  /** Optional annual Stripe price from /api/config. */
+  annualPrice?: ProPrice | null;
   /** The item the user just scanned, shown with the unlimited-scans offer. */
   scanned?: ScannedItem | null;
   onClose: () => void;
@@ -23,14 +25,20 @@ interface Props {
   onSignInRequired?: () => void;
 }
 
-export function UpgradeModal({ open, message, remaining, paidEnabled, price, scanned, onClose, onSignInRequired }: Props) {
+export function UpgradeModal({ open, message, remaining, paidEnabled, price, annualPrice, scanned, onClose, onSignInRequired }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [plan, setPlan] = useState<'monthly' | 'annual'>('monthly');
   if (!open) return null;
 
   const atLimit = remaining === 0;
   const headline = upgradeHeadline(remaining);
-  const priceLabel = formatProPrice(price)?.label ?? null;
+  const monthlyLabel = formatProPrice(price)?.label ?? null;
+  const annualFormatted = formatProPrice(annualPrice);
+  const savingsPct = annualSavingsPct(price, annualPrice);
+  const hasAnnual = !!annualFormatted;
+  const activePlan = hasAnnual ? plan : 'monthly';
+  const activeLabel = activePlan === 'annual' ? (annualFormatted?.label ?? null) : monthlyLabel;
 
   // Pro isn't sold: just explain the daily limit.
   if (!paidEnabled) {
@@ -56,7 +64,7 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, sca
   const upgrade = async () => {
     setBusy(true);
     setNote(null);
-    const r = await startCheckout();
+    const r = await startCheckout(hasAnnual ? activePlan : undefined);
     setBusy(false);
     if (r.url) {
       window.location.href = r.url;
@@ -99,6 +107,40 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, sca
             <li>Unlimited scans and product searches, no daily limit</li>
             <li>Works on every device you sign in on, plus more email price alerts</li>
           </ul>
+          {hasAnnual && (
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Billing interval">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activePlan === 'monthly'}
+                onClick={() => setPlan('monthly')}
+                className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                  activePlan === 'monthly'
+                    ? 'border-pink-500 bg-pink-50 text-pink-800 dark:bg-pink-500/15 dark:text-pink-200'
+                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <span className="block">Monthly</span>
+                {monthlyLabel && <span className="text-[11px] opacity-80">{monthlyLabel}</span>}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activePlan === 'annual'}
+                onClick={() => setPlan('annual')}
+                className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                  activePlan === 'annual'
+                    ? 'border-pink-500 bg-pink-50 text-pink-800 dark:bg-pink-500/15 dark:text-pink-200'
+                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <span className="block">
+                  Annual{savingsPct != null ? ` · save ${savingsPct}%` : ''}
+                </span>
+                {annualFormatted && <span className="text-[11px] opacity-80">{annualFormatted.label}</span>}
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={upgrade}
@@ -106,7 +148,7 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, sca
             className="ss-btn-primary w-full min-h-[3.25rem] text-base"
           >
             {busy && <Loader2 size={16} className="animate-spin" />}
-            <span>{priceLabel ? `Upgrade to Pro · ${priceLabel}` : 'Upgrade to Pro'}</span>
+            <span>{activeLabel ? `Upgrade to Pro · ${activeLabel}` : 'Upgrade to Pro'}</span>
           </button>
           {note && <p className="text-xs text-rose-500 font-semibold text-center">{note}</p>}
           <button type="button" onClick={onClose} className="w-full text-xs font-bold text-slate-600 dark:text-slate-400 underline">
