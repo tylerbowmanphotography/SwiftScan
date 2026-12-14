@@ -30,6 +30,13 @@ export const ratingStyle: Record<PriceRating, { label: string; color: string; ti
   OVERPRICED: { label: 'Overpriced / Wait ⏳', color: colors.rose, tint: 'rgba(244,63,94,0.12)', gradient: ['#f43f5e', '#be123c'] },
 };
 
+export const NEUTRAL_RATING: { label: string; color: string; tint: string; gradient: [string, string] } = {
+  label: 'Check store prices',
+  color: colors.textMuted,
+  tint: 'rgba(148,163,184,0.12)',
+  gradient: ['#334155', '#1e293b'],
+};
+
 export function money(n: number | undefined | null): string {
   if (n === undefined || n === null || !Number.isFinite(n)) return '—';
   return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });

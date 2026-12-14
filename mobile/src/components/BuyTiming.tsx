@@ -13,7 +13,7 @@ const TONE: Record<BuyVerdict, { color: string; tint: string }> = {
 
 /** "Buy now or wait?" from the price history SwiftScan has recorded for this product. */
 export function BuyTiming({ r }: { r: ProductScanResult }) {
-  const out = buyTiming({ good: r.goodPrice, checks: r.priceHistory?.checks || 0, low: r.priceHistory?.low, high: r.priceHistory?.high });
+  const out = buyTiming({ good: r.goodPrice ?? 0, checks: r.priceHistory?.checks || 0, low: r.priceHistory?.low, high: r.priceHistory?.high });
   if (!out) return null;
   const tone = TONE[out.verdict];
   return (

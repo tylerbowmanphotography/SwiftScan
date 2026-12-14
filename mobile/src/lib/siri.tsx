@@ -39,7 +39,10 @@ function toEntity(item: SavedScanItem): AppIntents.AppIntentEntity | null {
   // Drop the size in brackets ("Cheerios (18 oz)") so people can say just "Cheerios".
   const plain = title.replace(/\s*\([^)]*\)\s*$/, '').trim();
   const synonyms = [...new Set([shortName, plain !== title ? plain : ''].filter((s) => s.length >= 2))];
-  const parts = [r.goodPrice > 0 ? `Fair ${money(r.goodPrice)}` : '', r.greatDealPrice > 0 ? `deal ${money(r.greatDealPrice)}` : ''].filter(Boolean);
+  const parts = [
+    typeof r.goodPrice === 'number' && r.goodPrice > 0 ? `Fair ${money(r.goodPrice)}` : '',
+    typeof r.greatDealPrice === 'number' && r.greatDealPrice > 0 ? `deal ${money(r.greatDealPrice)}` : '',
+  ].filter(Boolean);
   return {
     id: item.id,
     title,

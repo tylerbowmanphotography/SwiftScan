@@ -32,12 +32,6 @@ export interface AppConfig {
   usage: Usage;
 }
 
-export interface LocalStore {
-  name: string;
-  address?: string;
-  reason?: string;
-}
-
 // linkBarcode: a barcode that wasn't in any database; the server remembers it for the product
 // this photo/search identifies, so the next scan of that barcode is an instant match.
 export type ScanInput = (
@@ -134,11 +128,6 @@ export async function askQuestion(p: ProductScanResult, question: string): Promi
     60000,
   );
   return r.ok && r.data?.answer ? { answer: r.data.answer } : { error: r.data?.error || "Couldn't get an answer. Try again." };
-}
-
-export async function localStores(productName: string): Promise<{ stores: LocalStore[]; error?: string }> {
-  const r = await post('/api/local-stores', { productName }, 45000);
-  return r.ok ? { stores: Array.isArray(r.data?.stores) ? r.data.stores : [] } : { stores: [], error: r.data?.error || "Couldn't find stores." };
 }
 
 export interface Coupon {

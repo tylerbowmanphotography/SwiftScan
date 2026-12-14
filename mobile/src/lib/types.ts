@@ -17,16 +17,21 @@ export interface ProductReview {
 
 export interface RetailerPrice {
   retailer: string;
-  price: number;
+  price?: number;
   inStock: boolean;
   dealTag?: string;
   url?: string;
 }
 
 export interface HistoricalPriceRange {
-  lowestEver: number;
-  averagePrice: number;
-  highestPrice: number;
+  lowestEver?: number;
+  averagePrice?: number;
+  highestPrice?: number;
+}
+
+export interface PriceHistoryPoint {
+  t: number;
+  price: number;
 }
 
 export interface ProductIdentification {
@@ -45,16 +50,16 @@ export interface UnidentifiedBarcode {
 }
 
 export interface ProductScanResult {
-  priceHistory?: { checks: number; since?: number; low?: number; high?: number };
+  priceHistory?: { checks: number; since?: number; low?: number; high?: number; points?: PriceHistoryPoint[] };
   productName: string;
   brand: string;
   category: string;
   confidence?: number;
   summary: string;
-  msrp: number;
-  goodPrice: number;
-  greatDealPrice: number;
-  priceRating: PriceRating;
+  msrp?: number;
+  goodPrice?: number;
+  greatDealPrice?: number;
+  priceRating?: PriceRating;
   priceAdvice: string;
   /** Only present when backed by a real source; the app has none yet, so normally omitted. */
   rating?: number;
@@ -69,9 +74,10 @@ export interface ProductScanResult {
   keySpecs: KeySpec[];
   topReviews: ProductReview[];
   priceComparison: RetailerPrice[];
-  historicalPriceRange: HistoricalPriceRange;
+  historicalPriceRange?: HistoricalPriceRange;
   verdict: string;
   geminiDescription?: string;
+  shareUrl?: string;
 }
 
 export interface ProductQAMessage {

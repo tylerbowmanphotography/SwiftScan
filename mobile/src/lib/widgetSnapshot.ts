@@ -35,6 +35,6 @@ export function priceWidgetProps(history: SavedScanItem[], usage: Usage | null |
   const item = history.find((entry) => (entry.scanResult?.productName || '').trim().length > 0);
   const result = item?.scanResult;
   const productName = result?.productName?.trim() || '';
-  const fairPrice = result && Number.isFinite(result.goodPrice) && result.goodPrice > 0 ? money(result.goodPrice) : '';
+  const fairPrice = result && typeof result.goodPrice === 'number' && Number.isFinite(result.goodPrice) && result.goodPrice > 0 ? money(result.goodPrice) : '';
   return { productName, fairPrice, scansLeft: scansLeftLabel(usage) };
 }

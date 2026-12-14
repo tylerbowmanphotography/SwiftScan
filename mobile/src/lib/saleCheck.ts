@@ -9,13 +9,13 @@ export type SaleVerdict = 'GREAT' | 'GOOD' | 'FAIR' | 'HIGH' | 'INFLATED';
 export interface SaleCheckInput {
   tagPrice: number;
   wasPrice?: number;
-  msrp: number;
-  goodPrice: number;
-  greatDealPrice: number;
+  msrp?: number;
+  goodPrice?: number;
+  greatDealPrice?: number;
   /** Average of the estimated range */
-  averagePrice: number;
+  averagePrice?: number;
   /** Highest of the estimated range */
-  highestPrice: number;
+  highestPrice?: number;
 }
 
 export interface SaleCheckResult {

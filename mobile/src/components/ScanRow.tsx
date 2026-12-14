@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, money, radius, ratingStyle } from '../lib/theme';
+import { colors, money, NEUTRAL_RATING, radius, ratingStyle } from '../lib/theme';
 import type { SavedScanItem } from '../lib/types';
 
 function timeAgo(ts: number) {
@@ -16,7 +16,7 @@ function timeAgo(ts: number) {
 
 export function ScanRow({ item, onLongPress }: { item: SavedScanItem; onLongPress?: () => void }) {
   const r = item.scanResult;
-  const rs = ratingStyle[r.priceRating] ?? ratingStyle.FAIR;
+  const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/result', params: { id: item.id } })}
