@@ -6,6 +6,7 @@ import { PrimaryButton } from '../components/ui';
 import * as api from '../lib/api';
 import { colors, radius } from '../lib/theme';
 import { useRunScan } from '../lib/useRunScan';
+import { normalizeScannedCode } from '../lib/barcode';
 
 const POPULAR = ['Sony WH-1000XM5', 'Apple AirPods Pro 2', 'Nintendo Switch OLED', 'KitchenAid Artisan Stand Mixer', 'Dyson V15 Detect', 'Logitech MX Master 3S'];
 
@@ -38,9 +39,8 @@ export default function SearchScreen() {
     if (!q || busy) return;
     Keyboard.dismiss();
     setQuery(q);
-    const digits = q.replace(/\s/g, '');
-    const isCode = /^\d{8,14}$/.test(digits);
-    run(isCode ? { barcode: digits } : { textQuery: q, linkBarcode: params.link || undefined }, isCode ? 'barcode' : 'search');
+    const code = normalizeScannedCode(q);
+    run(code ? { barcode: code } : { textQuery: q, linkBarcode: params.link || undefined }, code ? 'barcode' : 'search');
   };
 
   const list = query.trim().length >= 2 ? suggestions : [];

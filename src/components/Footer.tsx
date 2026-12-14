@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScanBarcode } from 'lucide-react';
 import { AffiliateConfig, hasAffiliateIds } from '../utils/affiliate';
+import { STORE_PAGES } from '../data/stores';
 
 export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
   const hasAmazon = !!affiliate.amazonTag;
@@ -20,10 +21,19 @@ export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
             </div>
           </div>
           <nav aria-label="Legal" className="flex gap-6 text-sm font-bold text-slate-700 dark:text-slate-200">
+            <a href="/deals" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Deals</a>
             <a href="/privacy" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Privacy Policy</a>
             <a href="/terms" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Terms of Service</a>
           </nav>
         </div>
+
+        <nav aria-label="Store deals" className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-bold text-slate-700 dark:text-slate-200">
+          {STORE_PAGES.map((s) => (
+            <a key={s.slug} href={`/deals/${s.slug}`} className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">
+              {s.name}
+            </a>
+          ))}
+        </nav>
 
         <div className="space-y-1.5 border-t border-slate-200/80 pt-5 text-xs leading-relaxed text-slate-600 dark:border-white/[0.07] dark:text-slate-400">
           {hasAmazon && (

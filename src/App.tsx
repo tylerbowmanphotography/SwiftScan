@@ -3,22 +3,11 @@ import {
   Camera,
   Search,
   Sparkles,
-  Zap,
   Tag,
   Bookmark,
-  ShieldCheck,
-  TrendingDown,
   ArrowRight,
-  ScanBarcode,
-  History,
   AlertCircle,
-  Wifi,
-  Battery,
-  Smartphone,
   CheckCircle2,
-  Layers,
-  Store,
-  DollarSign
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -39,6 +28,9 @@ import { Hero, HowItWorks, Features, ProSection, SectionHeading } from './compon
 
 import { ProductScanResult, SavedScanItem, SampleProductPreset, UnidentifiedBarcode } from './types';
 import { SAMPLE_PRESETS } from './data/samplePresets';
+import { searchQueryForPreset } from './utils/searchQuery';
+import { toPublicError } from './utils/publicError';
+import { formatUsd } from './utils/money';
 import {
   validateAndOptimizeImage,
   validateSearchQuery,
@@ -50,8 +42,6 @@ import {
 } from './utils/api';
 
 export default function App() {
-  const [isIphoneFrameMode, setIsIphoneFrameMode] = useState(false);
-
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [salePrefill, setSalePrefill] = useState<SalePrefill | null>(null);
@@ -61,7 +51,9 @@ export default function App() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setRawError] = useState<string | null>(null);
+  const setErrorMessage = (message: string | null) => setRawError(message == null || message === '' ? null : toPublicError(message));
+  const errorRef = useRef<HTMLDivElement>(null);
 
   const [currentScanResult, setCurrentScanResult] = useState<ProductScanResult | null>(null);
   const [unidentified, setUnidentified] = useState<UnidentifiedBarcode | null>(null);
@@ -74,7 +66,8 @@ export default function App() {
   };
   const [lastCapturedImage, setLastCapturedImage] = useState<string | undefined>(undefined);
 
-  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [isDarkMode, setIsDarkMode] = useState(() => document.documentElement.classList.contains('dark'));
+  const themeChosen = useRef(false);
   // The floating mobile scan button only appears after the hero's own scan button has scrolled away.
   const [showScanFab, setShowScanFab] = useState(false);
   useEffect(() => {
@@ -166,12 +159,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
+    document.documentElement.classList.toggle('dark', isDarkMode);
+    document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
+    if (!themeChosen.current) return;
+    try {
+      localStorage.setItem('ss_theme', isDarkMode ? 'dark' : 'light');
+    } catch {
+      /* private mode */
     }
   }, [isDarkMode]);
+
+  useEffect(() => {
+    if (!errorMessage) return;
+    errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errorMessage]);
 
   const [savedItems, setSavedItems] = useState<SavedScanItem[]>(() => {
     try {
@@ -447,7 +448,7 @@ export default function App() {
     setLastCapturedImage(preset.imageUrl);
 
     try {
-      const res = await scanFetch({ textQuery: `${preset.brand} ${preset.name}` });
+      const res = await scanFetch({ textQuery: searchQueryForPreset(preset.brand, preset.name) });
 
       if (!res.ok) {
         const errorJson = await res.json().catch(() => ({}));
@@ -613,10 +614,11 @@ export default function App() {
         onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenSearch={() => setIsSearchOpen(true)}
         savedCount={savedItems.length}
-        isIphoneFrameMode={isIphoneFrameMode}
         isDarkMode={isDarkMode}
-        onToggleTheme={() => setIsDarkMode(!isDarkMode)}
-        onToggleIphoneFrame={() => setIsIphoneFrameMode(!isIphoneFrameMode)}
+        onToggleTheme={() => {
+          themeChosen.current = true;
+          setIsDarkMode((dark) => !dark);
+        }}
         onOpenAccount={appConfig?.accounts?.enabled ? () => setAccountModal({}) : undefined}
         signedIn={!!user}
       />
@@ -654,6 +656,7 @@ export default function App() {
         {/* Error Banner */}
         {errorMessage && !limitModal && (
           <motion.div
+            ref={errorRef}
             role="alert"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -769,10 +772,10 @@ export default function App() {
               <Hero onOpenScanner={() => setIsScannerOpen(true)} onOpenSearch={() => setIsSearchOpen(true)} />
             )}
 
-            <HowItWorks />
+            {!isDealsPage && <HowItWorks />}
 
             {/* RECENT PAST SCANS SECTION */}
-            {savedItems.length > 0 && (
+            {!isDealsPage && savedItems.length > 0 && (
               <section aria-labelledby="recent-title" className="space-y-5">
                 <SectionHeading
                   eyebrow="Your history"
@@ -827,12 +830,18 @@ export default function App() {
                         </h3>
 
                         <div className="flex items-center gap-2 pt-0.5">
-                          <span className="text-base font-black text-pink-700 dark:text-pink-300">
-                            ${item.scanResult.goodPrice}
-                          </span>
-                          <span className="text-xs text-slate-500 dark:text-slate-400 line-through">
-                            ${item.scanResult.msrp}
-                          </span>
+                          {typeof item.scanResult.goodPrice === 'number' ? (
+                            <span className="text-base font-black text-pink-700 dark:text-pink-300">
+                              {formatUsd(item.scanResult.goodPrice)}
+                            </span>
+                          ) : (
+                            <span className="text-sm font-bold text-slate-500 dark:text-slate-400">Price unavailable</span>
+                          )}
+                          {typeof item.scanResult.msrp === 'number' && (
+                            <span className="text-xs text-slate-500 dark:text-slate-400 line-through">
+                              {formatUsd(item.scanResult.msrp)}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>
@@ -842,7 +851,7 @@ export default function App() {
             )}
 
             {/* PRESET SAMPLE PRODUCTS GRID */}
-            <section aria-labelledby="samples-title" className="space-y-5">
+            {!isDealsPage && <section aria-labelledby="samples-title" className="space-y-5">
               <SectionHeading
                 eyebrow="See it in action"
                 title="Try a sample product"
@@ -885,15 +894,18 @@ export default function App() {
                   </button>
                 ))}
               </div>
-            </section>
+            </section>}
 
-            <Features alertsAvailable={!!appConfig?.accounts?.enabled} />
+            {!isDealsPage && <Features alertsAvailable={!!appConfig?.accounts?.enabled} />}
 
+            {!isDealsPage && (
             <ProSection
               paidEnabled={!!appConfig?.paid.enabled}
               isPro={!!(usage?.isPro || user?.isPro)}
+              price={appConfig?.paid.price}
               onSignInRequired={() => setAccountModal({ reason: 'Sign in with your email first so Pro follows you to any device.' })}
             />
+            )}
           </div>
         ) : null}
       </main>
@@ -917,7 +929,10 @@ export default function App() {
       <UpgradeModal
         open={!!limitModal}
         message={limitModal?.message}
+        remaining={limitModal?.message ? 0 : usage?.remaining}
         paidEnabled={!!appConfig?.paid.enabled}
+        price={appConfig?.paid.price}
+        scanned={currentScanResult ? { name: currentScanResult.productName, imageUrl: lastCapturedImage || currentScanResult.identification?.imageUrl } : savedItems[0] ? { name: savedItems[0].scanResult.productName, imageUrl: savedItems[0].thumbnailUrl } : null}
         onClose={() => { setLimitModal(null); setErrorMessage(null); }}
         onSignInRequired={() => setAccountModal({ reason: 'Sign in with your email first so Pro follows you to any device.' })}
       />
@@ -972,40 +987,6 @@ export default function App() {
       />
     </div>
   );
-
-  // If iPhone Frame mode is enabled, wrap inside a sleek iPhone device mockup
-  if (isIphoneFrameMode) {
-    return (
-      <div className="min-h-screen bg-slate-100 dark:bg-black flex flex-col items-center justify-center p-2 sm:p-6 select-none">
-        <div className="relative w-full max-w-[410px] h-[850px] max-h-[92vh] bg-slate-50 dark:bg-slate-950 rounded-[55px] p-3 shadow-[0_0_100px_color-mix(in_srgb,var(--color-pink-600)_25%,transparent)] border-4 border-slate-200 dark:border-slate-800 ring-1 ring-slate-700 overflow-hidden flex flex-col">
-          {/* iPhone Dynamic Island Header */}
-          <div className="absolute top-5 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-slate-100 dark:bg-black rounded-full flex items-center justify-between px-2.5 shadow-md">
-            <div className="w-2.5 h-2.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
-            <div className="w-2.5 h-2.5 rounded-full bg-pink-950 border border-pink-700/50" />
-          </div>
-
-          {/* iPhone Top Status Bar */}
-          <div className="relative z-40 px-7 pt-2 pb-1 flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            <span>9:41</span>
-            <div className="flex items-center gap-1.5">
-              <Wifi size={12} />
-              <Battery size={14} className="fill-slate-300" />
-            </div>
-          </div>
-
-          {/* iPhone Inner Screen Frame */}
-          <div className="relative flex-1 bg-slate-50 dark:bg-slate-950 rounded-[44px] overflow-y-auto scrollbar-none">
-            {renderAppContent()}
-          </div>
-
-          {/* iPhone Bottom Home Bar Indicator */}
-          <div className="py-2 flex justify-center">
-            <div className="w-32 h-1 bg-slate-700 rounded-full" />
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return renderAppContent();
 }

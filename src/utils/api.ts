@@ -34,9 +34,15 @@ export async function fetchUsageStats(days = 30): Promise<DayStats[] | null> {
   }
 }
 
+export interface ProPriceInfo {
+  amount: number;
+  currency: string;
+  interval: string | null;
+}
+
 export interface AppConfig {
   affiliate: AffiliateConfig;
-  paid: { enabled: boolean; comingSoon: boolean };
+  paid: { enabled: boolean; comingSoon: boolean; price?: ProPriceInfo | null };
   accounts?: { enabled: boolean };
   user?: AccountUser | null;
   usage: Usage;

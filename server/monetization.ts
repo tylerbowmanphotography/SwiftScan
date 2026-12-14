@@ -13,6 +13,7 @@ import { isAuthEnabled, readSessionEmail, upsertUser, getUser } from "./auth";
 import { clean, hmac, safeEqual, readCookie, setCookie, clientIp, hashShort, appOrigin, today, normalizeEmail } from "./util";
 import { appleProProductIds, appleTxStatus, getAppleVerifier } from "./apple";
 import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat } from "./stats";
+import { countsAsBillableScan } from "./scanCount";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -58,6 +59,38 @@ export const isStripeEnabled = () => {
   const c = stripeConfig();
   return !!(c.secretKey && c.priceId);
 };
+
+export interface StripePriceInfo {
+  amount: number;
+  currency: string;
+  interval: string | null;
+}
+
+let proPriceCache: { at: number; value: StripePriceInfo | null } | null = null;
+
+/** Public Stripe price (amount in major units, billing interval). Null when Stripe is unset or the lookup fails. */
+export async function lookupProPrice(): Promise<StripePriceInfo | null> {
+  if (!isStripeEnabled()) return null;
+  if (proPriceCache && Date.now() - proPriceCache.at < 10 * 60_000) return proPriceCache.value;
+  try {
+    const stripe = await getStripe();
+    const price = await stripe.prices.retrieve(stripeConfig().priceId);
+    const cents = typeof price?.unit_amount === "number" ? price.unit_amount : Number(price?.unit_amount_decimal);
+    const amount = Number.isFinite(cents) && cents > 0 ? Math.round(cents) / 100 : null;
+    const value = amount
+      ? {
+          amount,
+          currency: String(price.currency || "usd"),
+          interval: price.recurring?.interval ? String(price.recurring.interval) : null,
+        }
+      : null;
+    proPriceCache = { at: Date.now(), value };
+    return value;
+  } catch (err: any) {
+    console.warn("Pro price lookup failed:", err?.message || err);
+    return proPriceCache?.value ?? null;
+  }
+}
 
 /**
  * Whether new Pro upgrades are sold. Off unless PRO_SALES=on (and Stripe is configured).
@@ -404,9 +437,9 @@ export async function scanQuota(req: Request, res: Response, next: NextFunction)
   (res as any).json = (body: any) => {
     if (done) return originalJson(body);
     done = true;
-    const ok = body && typeof body === "object" && res.statusCode === 200 && body.success === true;
-    if (ok) recordScanStat(req);
-    const counts = ok && !before.isPro;
+    const billable = res.statusCode === 200 && countsAsBillableScan(body);
+    if (billable) recordScanStat(req);
+    const counts = billable && !before.isPro;
     if (counts) {
       recordScan(req, res, before)
         .then((usage) => originalJson({ ...body, usage }))
@@ -465,6 +498,7 @@ export function registerMonetizationRoutes(app: Express) {
     const detail = await getUsageDetail(req, res);
     recordOpen(req);
     const { email, source: _s, ...usage } = detail;
+    const proPrice = await lookupProPrice();
     res.json({
       affiliate: {
         amazonTag: a.amazonTag || null,
@@ -474,7 +508,8 @@ export function registerMonetizationRoutes(app: Express) {
         bestBuyLinkPrefix: a.bestBuyLinkPrefix || null,
       },
       // comingSoon stays false: with sales off the apps show no upgrade offer at all.
-      paid: { enabled: isProSalesOpen(), comingSoon: false },
+      // price is the live Stripe amount when the lookup works, otherwise null.
+      paid: { enabled: isProSalesOpen(), comingSoon: false, price: proPrice },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
       user: email ? { email, isPro: usage.isPro, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,

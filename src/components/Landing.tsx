@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { startCheckout } from '../utils/api';
+import { formatProPrice, type ProPrice } from '../utils/proOffer';
 
 /* ------------------------------------------------------------------ */
 /* Hero                                                                */
@@ -305,9 +306,10 @@ interface ProProps {
   paidEnabled: boolean;
   isPro: boolean;
   onSignInRequired: () => void;
+  price?: ProPrice | null;
 }
 
-export function ProSection({ paidEnabled, isPro, onSignInRequired }: ProProps) {
+export function ProSection({ paidEnabled, isPro, onSignInRequired, price }: ProProps) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   // With Pro sales off, only people who already have Pro see this section.
@@ -364,11 +366,19 @@ export function ProSection({ paidEnabled, isPro, onSignInRequired }: ProProps) {
         </div>
 
         <div className="rounded-3xl border border-white/10 bg-white/[0.06] p-6 backdrop-blur sm:p-7">
-          <div className="flex items-end gap-1.5">
-            <span className="text-5xl font-black tracking-tight">$4.99</span>
-            <span className="pb-1.5 text-base font-semibold text-slate-300">/month</span>
-          </div>
-          <p className="mt-1 text-sm text-slate-300">Billed monthly through Stripe.</p>
+          {(() => {
+            const formatted = formatProPrice(price);
+            if (!formatted) {
+              return <p className="text-2xl font-black tracking-tight">See the price at checkout</p>;
+            }
+            return (
+              <div className="flex items-end gap-1.5">
+                <span className="text-5xl font-black tracking-tight">{formatted.amount}</span>
+                {formatted.interval && <span className="pb-1.5 text-base font-semibold text-slate-300">/{formatted.interval}</span>}
+              </div>
+            );
+          })()}
+          <p className="mt-1 text-sm text-slate-300">Billed through Stripe. The price at checkout is the price you pay.</p>
 
           <div className="mt-6 space-y-3">
             {isPro ? (
