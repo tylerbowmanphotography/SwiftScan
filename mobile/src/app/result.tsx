@@ -18,6 +18,7 @@ import { useApp } from '../lib/store';
 import { starFills } from '../lib/stars';
 import { colors, money, NEUTRAL_RATING, radius, ratingStyle } from '../lib/theme';
 import type { ProductScanResult } from '../lib/types';
+import { unitPriceLabel } from '../lib/unitPrice';
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,6 +37,7 @@ export default function ResultScreen() {
 
   const r = item.scanResult;
   const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
+  const unitPrice = unitPriceLabel(r.goodPrice ?? r.msrp, r.productName);
   const ident = r.identification;
   const identText =
     ident?.verified && ident.method === 'database'
@@ -104,6 +106,7 @@ export default function ResultScreen() {
             <PriceStat label="MSRP" value={r.msrp} />
           </View>
         </LinearGradient>
+        {unitPrice ? <Text style={styles.unitPrice}>{`Unit price: ${unitPrice}`}</Text> : null}
         {r.pricesAreEstimates !== false ? (
           <Text style={styles.disclaimer}>Prices are AI estimates, not live quotes. Check the store before you buy.</Text>
         ) : null}
@@ -558,6 +561,7 @@ const styles = StyleSheet.create({
   statLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   statLabelDark: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   statValue: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+  unitPrice: { color: colors.textMuted, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: -6 },
   disclaimer: { color: colors.textFaint, fontSize: 12, lineHeight: 17, textAlign: 'center' },
   body: { color: colors.text, fontSize: 15, lineHeight: 22 },
   specRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 10 },

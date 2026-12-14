@@ -41,6 +41,7 @@ import {
 import { ProductScanResult, ProductQAMessage, CouponSearch } from '../types';
 import { findCoupons, findRating, type ProductRating } from '../utils/api';
 import { starFills } from '../utils/stars';
+import { unitPriceLabel } from '../utils/unitPrice';
 import { formatUsd } from '../utils/money';
 import { orderPriceTiers, readPrice } from '../utils/prices';
 import { toPublicError } from '../utils/publicError';
@@ -253,6 +254,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
 
   const badgeStyle = result.priceRating ? getPriceBadgeStyle(result.priceRating) : null;
   const tiers = orderPriceTiers(readPrice(result.msrp), readPrice(result.goodPrice), readPrice(result.greatDealPrice));
+  const unitPrice = unitPriceLabel(tiers.goodPrice ?? tiers.msrp, result.productName);
   const priceCards = [
     tiers.msrp != null ? { label: 'Typical price', value: tiers.msrp, className: 'bg-slate-50 dark:bg-slate-800/60 border-slate-100 dark:border-slate-700/60', labelClass: 'text-slate-500 dark:text-slate-400', valueClass: 'text-slate-700 dark:text-slate-200' } : null,
     tiers.goodPrice != null ? { label: 'Good deal', value: tiers.goodPrice, className: 'bg-pink-50/60 dark:bg-pink-950/40 border-pink-100 dark:border-pink-900/50', labelClass: 'text-pink-700 dark:text-pink-300', valueClass: 'text-pink-700 dark:text-pink-300' } : null,
@@ -521,6 +523,12 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
               </div>
             ))}
           </div>
+        )}
+
+        {unitPrice && (
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 text-center -mt-2">
+            Unit price: {unitPrice}
+          </p>
         )}
 
         {/* VERDICT & ADVICE BANNER */}
