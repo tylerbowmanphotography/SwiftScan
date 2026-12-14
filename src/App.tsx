@@ -271,6 +271,7 @@ export default function App() {
       // 2. Send API Request
       const res = await scanFetch({
           imageBase64: optimized.base64Data,
+          imageBase64Hi: optimized.hiResBase64,
           mimeType: optimized.mimeType,
           linkBarcode: takePendingBarcode(),
         });

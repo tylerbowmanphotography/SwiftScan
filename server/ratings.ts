@@ -36,6 +36,28 @@ function sameSite(domain: string, allowed: Set<string>): boolean {
   return false;
 }
 
+/**
+ * Rating block from a price-check JSON object.
+ * Accepts `{ stars, count, source, sourceUrl }` or the standalone rating shape.
+ * A missing block becomes a rating of null, which cleanRating drops.
+ */
+export function embeddedRatingInput(raw: any): any {
+  if (!raw || typeof raw !== "object") return null;
+  const block = raw.rating && typeof raw.rating === "object" ? raw.rating : raw;
+  const stars = typeof block.stars === "number" ? block.stars : block.rating;
+  return {
+    rating: stars,
+    reviewCount: typeof block.count === "number" ? block.count : block.reviewCount,
+    source: block.source,
+    sourceUrl: typeof block.sourceUrl === "string" ? block.sourceUrl : block.url,
+  };
+}
+
+/** Keep a rating from the price call only when it cites a page Google actually returned. */
+export function cleanEmbeddedRating(raw: any, allowed: Set<string>, redirects: Map<string, string> = new Map()): ProductRating | null {
+  return cleanRating(embeddedRatingInput(raw), allowed, redirects);
+}
+
 /** Validate the model's answer. Returns null unless it is a plausible rating from a grounded page. */
 export function cleanRating(raw: any, allowed: Set<string>, redirects: Map<string, string> = new Map()): ProductRating | null {
   if (!raw || typeof raw !== "object") return null;

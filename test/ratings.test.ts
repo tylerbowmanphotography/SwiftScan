@@ -1,7 +1,8 @@
 /** Rating finder helpers. Run: npm test */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildRatingPrompt, cleanRating, ratingCacheKey } from "../server/ratings";
+import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey } from "../server/ratings";
+import { starFills } from "../src/utils/stars";
 
 const sites = new Set(["amazon.com", "bestbuy.com"]);
 
@@ -31,4 +32,19 @@ test("cleanRating ignores bad review counts and maps Google redirect links", () 
 test("prompt and cache key", () => {
   assert.match(buildRatingPrompt("Sony WH-1000XM5", "Sony"), /Never estimate or invent/);
   assert.equal(ratingCacheKey("  Sony  WH ", "SONY"), "sony wh | sony");
+});
+
+test("cleanEmbeddedRating reads stars from the price JSON only when the page was cited", () => {
+  const raw = { productName: "Sony", rating: { stars: 4.63, count: 1200, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/B0" } };
+  assert.deepEqual(cleanEmbeddedRating(raw, sites), { rating: 4.6, reviewCount: 1200, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/B0" });
+  assert.equal(cleanEmbeddedRating(raw, new Set()), null);
+  assert.equal(cleanEmbeddedRating({ rating: null }, sites), null);
+  assert.equal(cleanEmbeddedRating({ rating: { stars: 0, count: 10, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/B0" } }, sites), null);
+});
+
+test("starFills uses full, half, and empty slots", () => {
+  assert.deepEqual(starFills(4.6), ["full", "full", "full", "full", "half"]);
+  assert.deepEqual(starFills(4.8), ["full", "full", "full", "full", "full"]);
+  assert.deepEqual(starFills(3), ["full", "full", "full", "empty", "empty"]);
+  assert.deepEqual(starFills(0), ["empty", "empty", "empty", "empty", "empty"]);
 });

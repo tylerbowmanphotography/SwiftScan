@@ -73,6 +73,7 @@ export function normalizeProductScanResult(
   fallbackQuery: string,
   identification: ScanIdentification,
   groundTruth?: ScanGroundTruth | null,
+  starRating?: { rating: number; reviewCount?: number; source: string; sourceUrl: string } | null,
 ): any {
   if (!raw || typeof raw !== "object") {
     throw new Error("AI response was not a product object");
@@ -127,5 +128,9 @@ export function normalizeProductScanResult(
     priceComparison: cleanComparison(raw.priceComparison, name),
     ...(history ? { historicalPriceRange: history } : {}),
     verdict: String(raw.verdict || "Verify the product and the current price at the retailer before buying."),
+    // Attached only after a grounded citation check. The model's raw rating is never copied through.
+    ...(starRating
+      ? { starRating: { stars: starRating.rating, count: starRating.reviewCount, source: starRating.source, sourceUrl: starRating.sourceUrl } }
+      : {}),
   };
 }

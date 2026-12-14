@@ -41,6 +41,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ProductScanResult, ProductQAMessage, CouponSearch } from '../types';
 import { findCoupons, findRating, type ProductRating } from '../utils/api';
+import { starFills } from '../utils/stars';
 import { formatUsd } from '../utils/money';
 import { orderPriceTiers, readPrice } from '../utils/prices';
 import { toPublicError } from '../utils/publicError';
@@ -51,6 +52,35 @@ import { SaleCheckCard } from './SaleCheckCard';
 import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
 import { PurchaseCard } from './PurchaseCard';
+
+function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
+  const fills = starFills(stars);
+  return (
+    <a
+      href={sourceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1.5 pt-1 text-pink-700 dark:text-pink-300 hover:text-pink-800"
+      title={`Rating on ${source}`}
+    >
+      <span className="inline-flex" aria-hidden>
+        {fills.map((fill, i) => (
+          <span key={i} className="relative inline-block w-4 h-4">
+            <Star size={16} className="text-pink-200 dark:text-pink-950" />
+            {fill !== 'empty' && (
+              <span className="absolute left-0 top-0 overflow-hidden" style={{ width: fill === 'half' ? '50%' : '100%' }}>
+                <Star size={16} className="fill-pink-500 text-pink-500" />
+              </span>
+            )}
+          </span>
+        ))}
+      </span>
+      <span className="text-sm font-bold text-slate-900 dark:text-white">{stars.toFixed(1)}</span>
+      {count ? <span className="text-xs text-slate-500 dark:text-slate-400">({count.toLocaleString()})</span> : null}
+      <span className="text-xs font-semibold underline">{source}</span>
+    </a>
+  );
+}
 
 interface ProductResultViewProps {
   result: ProductScanResult;
@@ -91,17 +121,25 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
 
   const mapsSearchUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${result.productName} near me`)}`;
 
-  // Real star rating from the web (never invented); looked up once per product, cached on the server.
-  const [webRating, setWebRating] = useState<ProductRating | null>(null);
+  // A rating from the price check is shown immediately. The separate lookup runs only
+  // if that rating was omitted, and only after the Reviews tab is opened. The server caches it.
+  const embedded = result.starRating;
+  const [lazyRating, setLazyRating] = useState<ProductRating | null>(null);
+  const [ratingAsked, setRatingAsked] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    findRating(result.productName, result.brand).then((r) => {
-      if (!cancelled) setWebRating(r);
-    });
-    return () => {
-      cancelled = true;
-    };
+    setLazyRating(null);
+    setRatingAsked(false);
   }, [result.productName, result.brand]);
+  const shown = embedded
+    ? embedded
+    : lazyRating
+      ? { stars: lazyRating.rating, count: lazyRating.reviewCount, source: lazyRating.source, sourceUrl: lazyRating.sourceUrl }
+      : null;
+  const loadRating = () => {
+    if (embedded || ratingAsked) return;
+    setRatingAsked(true);
+    findRating(result.productName, result.brand).then((r) => setLazyRating(r));
+  };
 
   // Coupons State (searched on demand when the Coupons tab is opened)
   const [couponSearch, setCouponSearch] = useState<CouponSearch | null>(null);
@@ -248,7 +286,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   const handleCopySummary = () => {
     const priceLine = priceCards.map((c) => `${c.label}: ${formatUsd(c.value)}`).join(' | ') || 'Price unavailable';
     const text = `${result.productName} by ${result.brand}
-${hasRating ? `Rating: ${result.rating}/5${hasReviewCount ? ` (${result.totalReviewsCount!.toLocaleString()} reviews)` : ''}\n` : ''}${priceLine}
+${shown ? `Rating: ${shown.stars.toFixed(1)}/5${shown.count ? ` (${shown.count.toLocaleString()} reviews)` : ''} via ${shown.source}
+` : ''}${priceLine}
 Verdict: ${result.verdict}
 Summary: ${result.summary}`;
     navigator.clipboard.writeText(text);
@@ -332,20 +371,7 @@ Summary: ${result.summary}`;
               {result.productName}
             </h1>
 
-            {webRating && (
-              <a
-                href={webRating.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 pt-1 text-xs text-slate-500 dark:text-slate-400"
-                title={`Rating found on ${webRating.source}`}
-              >
-                <Star size={16} className="fill-current text-amber-400" />
-                <span className="text-sm font-bold text-slate-900 dark:text-white ml-1">{webRating.rating.toFixed(1)} / 5.0</span>
-                {webRating.reviewCount ? <span>({webRating.reviewCount.toLocaleString()} reviews)</span> : null}
-                <span>· via {webRating.source}</span>
-              </a>
-            )}
+            {shown && <StarRatingLink stars={shown.stars} count={shown.count} source={shown.source} sourceUrl={shown.sourceUrl} />}
 
             {/* Rating row: only shown when backed by a real source, never invented */}
             {(hasRating || result.reviewSentiment) && (
@@ -574,6 +600,7 @@ Summary: ${result.summary}`;
               if (tab.id === 'coupons' && !couponSearch && !isFetchingCoupons) {
                 fetchCoupons();
               }
+              if (tab.id === 'reviews') loadRating();
             }}
             className={`shrink-0 min-h-11 py-2.5 px-4 text-sm font-bold rounded-xl transition-all whitespace-nowrap ${
               activeTab === tab.id
@@ -1157,16 +1184,20 @@ Summary: ${result.summary}`;
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">Customer Reviews Highlight</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">Real customer reviews live on the retailer sites.</p>
             </div>
-            {hasRating && (
+            {shown && (
               <div className="text-right">
-                <span className="text-lg font-extrabold text-slate-900 dark:text-white">{result.rating!.toFixed(1)} / 5.0</span>
+                <StarRatingLink stars={shown.stars} count={shown.count} source={shown.source} sourceUrl={shown.sourceUrl} />
               </div>
             )}
           </div>
 
           {(!result.topReviews || result.topReviews.length === 0) && (
             <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-700/50 text-xs text-slate-500 dark:text-slate-300 space-y-2">
-              <p>We don't have verified customer reviews or a star rating for this product, so none are shown rather than making them up.</p>
+              <p>
+                {shown
+                  ? `The ${shown.stars.toFixed(1)} average is from ${shown.source}. Full written reviews stay on that page. SwiftScan does not invent review quotes.`
+                  : "We don't have a verified star rating for this product, so none is shown rather than making one up."}
+              </p>
               <a
                 href={`https://www.google.com/search?q=${encodeURIComponent(result.productName + ' reviews')}`}
                 target="_blank"
