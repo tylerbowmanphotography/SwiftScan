@@ -68,7 +68,7 @@ export default function ScanScreen() {
     try {
       const img = await prepareForScan(uri, width);
       const linkBarcode = pendingBarcode.current ?? undefined;
-      const out = await run({ imageBase64: img.base64, mimeType: img.mimeType, linkBarcode }, 'camera', { thumbnailUrl: img.uri });
+      const out = await run({ imageBase64: img.base64, imageBase64Hi: img.hiResBase64, mimeType: img.mimeType, linkBarcode }, 'camera', { thumbnailUrl: img.uri });
       if (out.kind === 'found') {
         pendingBarcode.current = null;
         setMissed(null);

@@ -43,7 +43,7 @@ export interface LocalStore {
 export type ScanInput = (
   | { barcode: string }
   | { textQuery: string }
-  | { imageBase64: string; mimeType: string }
+  | { imageBase64: string; mimeType: string; imageBase64Hi?: string }
   | { imageBase64?: string; textQuery: string; correctionHint: string }
 ) & { linkBarcode?: string };
 

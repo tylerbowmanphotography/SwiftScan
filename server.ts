@@ -21,7 +21,7 @@ import {
   groundedSources,
   type CouponResult,
 } from "./server/coupons";
-import { buildRatingPrompt, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
+import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import {
   CLAUDE_RESERVE_MS,
   GeminiNotConfiguredError,
@@ -33,6 +33,23 @@ import {
   redactSecrets,
   runAiFallback,
 } from "./server/ai";
+import {
+  LITE_MODEL,
+  PHOTO_FIRST_EDGE,
+  SUGGEST_CATALOG_KEY,
+  blockAuxAi,
+  couponCacheSeconds,
+  dealsCacheSeconds,
+  isSoftAiFailure,
+  mapsSearchUrl,
+  modelsForScan,
+  hasUsablePrice,
+  photoUnreadable,
+  reportedOrEstimatedTokens,
+  scanCacheSeconds,
+  suggestProducts,
+} from "./server/cost";
+import { downscaleJpegBase64 } from "./server/photo";
 
 dotenv.config();
 
@@ -61,27 +78,19 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
-// Gemini models, tried in order (gemini-2.5-flash was removed: Google no longer serves it to this key).
-// Override with GEMINI_MODEL.
-const GEMINI_MODELS: string[] = [
-  process.env.GEMINI_MODEL,
-  "gemini-3.8-flash",
-  "gemini-3.5-flash-lite",
-  // More free-tier models. Each has its own daily allowance, so they act as overflow;
-  // an ID Google doesn't serve to this key just fails fast and is skipped.
-  "gemini-3.6-flash",
-  "gemini-3.1-flash-lite",
-].filter((m, i, arr): m is string => !!m && arr.indexOf(m) === i);
+// Default order is the photo order (strong model first). Text and known barcodes pass
+// their own list: lite first, then the strong model. GEMINI_MODEL still overrides.
 
 let lastGeminiError = "";
 
 // Vercel stops a function at 60s (vercel.json maxDuration). Keep every AI chain inside that,
 // so a slow model falls through to the next one instead of the whole request timing out.
 const AI_BUDGET_MS = 50_000;
-const SCAN_CACHE_SECONDS = 3 * 86400;
 // Google Search grounding isn't available on the free Gemini API tier, and each failed grounded
 // attempt still uses up free requests. Only turn it on (GEMINI_SEARCH=1) once the key has billing.
-const SEARCH_GROUNDING = process.env.GEMINI_SEARCH === "1";
+function searchGrounding(): boolean {
+  return process.env.GEMINI_SEARCH === "1";
+}
 const AI_PER_MODEL_MS = 25_000;
 // Default model thinking level for every AI call (AI_THINKING=off to use each model's default).
 const AI_THINKING = ((v) => (v === "off" ? "" : v || "low"))(String(process.env.AI_THINKING || "").trim().toLowerCase());
@@ -90,7 +99,7 @@ const AI_THINKING = ((v) => (v === "off" ? "" : v || "low"))(String(process.env.
 // still uses Gemini before any paid call. Throws the last error if every model fails.
 async function generateWithFallback(
   params: { contents: any; config?: any },
-  opts: { deadline?: number; perModelMs?: number; purpose?: string; accept?: (text: string) => void } = {},
+  opts: { deadline?: number; perModelMs?: number; purpose?: string; models?: string[]; accept?: (text: string, model?: string) => void } = {},
 ): Promise<string> {
   return (await generateWithFallbackRaw(params, opts)).text;
 }
@@ -98,14 +107,15 @@ async function generateWithFallback(
 // Same, but also returns the raw response (e.g. for Google Search grounding metadata).
 async function generateWithFallbackRaw(
   params: { contents: any; config?: any },
-  opts: { deadline?: number; perModelMs?: number; purpose?: string; accept?: (text: string) => void } = {},
+  opts: { deadline?: number; perModelMs?: number; purpose?: string; models?: string[]; accept?: (text: string, model?: string) => void } = {},
 ): Promise<{ text: string; response: any }> {
   // Fail once, before spending the model loop, when Gemini itself is not configured.
   if (!aiProviderHooks()?.gemini) getGeminiClient();
   const deadline = opts.deadline ?? Date.now() + AI_BUDGET_MS;
   const perModelMs = opts.perModelMs ?? AI_PER_MODEL_MS;
   let lastErr: any = null;
-  for (const model of GEMINI_MODELS) {
+  const models = opts.models?.length ? opts.models : modelsForScan(true);
+  for (const model of models) {
     const left = deadline - Date.now();
     if (left < 3000) {
       lastErr = lastErr || new Error("AI request ran out of time");
@@ -138,16 +148,17 @@ async function generateWithFallbackRaw(
         // Gemini model before any Claude fallback so a bad reply does not spend Anthropic credit.
         if (opts.accept) {
           try {
-            opts.accept(text);
+            opts.accept(text, model);
           } catch (parseErr: any) {
             lastErr = parseErr;
             const detail = redactSecrets(String(parseErr?.message || parseErr)).slice(0, 300);
             lastGeminiError = `${model}: ${detail}`;
             console.warn(`Gemini model ${model} returned unparseable text:`, detail);
+            console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, text, response)} ok=0`);
             continue;
           }
         }
-        if (opts.purpose) console.log(`AI provider=gemini purpose=${opts.purpose}`);
+        console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, text, response)} ok=1`);
         return { text, response };
       }
       lastErr = new Error(`Model ${model} returned an empty response`);
@@ -157,6 +168,7 @@ async function generateWithFallbackRaw(
       const detail = redactSecrets(String(err?.message || err)).slice(0, 300);
       lastGeminiError = `${model}: ${detail}`;
       console.warn(`Gemini model ${model} failed:`, detail);
+      console.log(`AI provider=gemini model=${model} purpose=${opts.purpose || "ai"} tokens~${reportedOrEstimatedTokens(params.contents, "")} ok=0`);
     }
   }
   throw lastErr || new Error("All Gemini models failed");
@@ -169,11 +181,6 @@ function geminiBudgetDeadline(outerDeadlineMs: number): number {
 
 function claudeSignal(): AbortSignal {
   return AbortSignal.timeout(CLAUDE_RESERVE_MS);
-}
-
-function acceptJsonArray(text: string, label: string) {
-  const parsed = JSON.parse(text);
-  if (!Array.isArray(parsed)) throw new Error(`${label} response was not a JSON array`);
 }
 
 // Initialize Gemini client lazily or when endpoint is called
@@ -212,7 +219,9 @@ app.get(["/api/health", "/api/health/"], (req, res) => {
     status: "ok",
     geminiConfigured: !!resolveGeminiKey().key,
     geminiKeySource: resolveGeminiKey().source,
-    models: GEMINI_MODELS,
+    models: modelsForScan(true),
+    textScanModels: modelsForScan(false),
+    photoScanModels: modelsForScan(true),
     lastGeminiError: lastGeminiError || undefined,
     timestamp: new Date().toISOString(),
   });
@@ -474,7 +483,7 @@ async function lookupBarcode(variants: string[]): Promise<BarcodeLookupOutcome> 
 // Claude is not used: without Google's cited page, a model guess must not become a barcode match.
 const WEB_LOOKUP_SOURCE = "Web search";
 async function identifyBarcodeOnWeb(code: string, deadline: number): Promise<BarcodeProduct | null> {
-  if (!resolveGeminiKey().key || !SEARCH_GROUNDING) return null;
+  if (!resolveGeminiKey().key || !searchGrounding()) return null;
   const alt = code.length === 12 ? "0" + code : code.length === 13 && code.startsWith("0") ? code.slice(1) : "";
   const prompt = `Search the web for the retail product barcode (UPC/EAN/GTIN) ${code}${alt ? ` (also written ${alt})` : ""}.
 Try searches like "${code}", "UPC ${code}"${alt ? ` and "${alt}"` : ""}; barcode sites (upcitemdb, barcodelookup, go-upc, ean-search) and retailers (Walmart, Target, Amazon, Home Depot) often list it.
@@ -515,6 +524,7 @@ function normalizeProductScanResult(
   fallbackQuery: string,
   identification: Identification,
   groundTruth?: BarcodeProduct | null,
+  starRating?: ProductRating | null,
 ): any {
   if (!raw || typeof raw !== 'object') {
     throw new Error("AI response was not a product object");
@@ -571,7 +581,7 @@ function normalizeProductScanResult(
   const finalIdentification: Identification = { ...identification };
   if (groundTruth?.imageUrl) finalIdentification.imageUrl = groundTruth.imageUrl;
 
-  return {
+  const out: any = {
     productName: name,
     brand,
     category,
@@ -593,6 +603,18 @@ function normalizeProductScanResult(
     historicalPriceRange,
     verdict: String(raw.verdict || "Price estimate only. Verify current prices at the retailer before buying."),
   };
+
+  // Star ratings are attached only after a grounded citation check. The model's raw
+  // rating field is never copied through, so an uncited number cannot reach the client.
+  if (starRating) {
+    out.starRating = {
+      stars: starRating.rating,
+      count: starRating.reviewCount,
+      source: starRating.source,
+      sourceUrl: starRating.sourceUrl,
+    };
+  }
+  return out;
 }
 
 function retailerSearchLinks(name: string, goodPrice: number, msrp: number) {
@@ -621,7 +643,7 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
     accept,
     geminiAttempts: [
       async () => {
-        if (!SEARCH_GROUNDING) throw new Error("search grounding off");
+        if (!searchGrounding()) throw new Error("search grounding off");
         return generateWithFallback({ contents: prompt, config: { tools: [{ googleSearch: {} }] } }, { deadline, accept });
       },
       () => generateWithFallback({ contents: prompt, config: { responseMimeType: "application/json" } }, { deadline, accept }),
@@ -638,6 +660,43 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
 // Saved-item sync, price alerts, and the daily alert cron
 registerAlertRoutes(app, estimateCurrentPrice, (name, brand) => findCouponsForAlert(name, brand));
 registerPushRoutes(app);
+
+function cleanImageField(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const data = (value.includes(",") ? value.split(",").pop() || "" : value).replace(/\s/g, "");
+  return data.length >= 50 ? data : "";
+}
+
+/** Product names from real scans, used by autocomplete instead of a model. */
+async function rememberSuggestion(...names: Array<string | undefined>) {
+  const store = getStore();
+  if (!store) return;
+  try {
+    const cur = (await store.get<string[]>(SUGGEST_CATALOG_KEY)) || [];
+    const next = [...cur];
+    for (const raw of names) {
+      const s = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 120);
+      if (s.length < 2) continue;
+      const i = next.findIndex((x) => x.toLowerCase() === s.toLowerCase());
+      if (i >= 0) next.splice(i, 1);
+      next.unshift(s);
+    }
+    if (next.length) await store.set(SUGGEST_CATALOG_KEY, next.slice(0, 300), { ex: 30 * 86400 });
+  } catch (err: any) {
+    console.warn("Suggestion catalog write failed:", err?.message || err);
+  }
+}
+
+async function suggestionCatalog(): Promise<string[]> {
+  const store = getStore();
+  if (!store) return [];
+  try {
+    const cur = await store.get<string[]>(SUGGEST_CATALOG_KEY);
+    return Array.isArray(cur) ? cur : [];
+  } catch {
+    return [];
+  }
+}
 
 // Main Product Scan API endpoint
 app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
@@ -689,6 +748,8 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       });
     }
   }
+
+  const hiResBase64 = cleanImageField(req.body?.imageBase64Hi);
 
   // ---- 1. Work out what we're identifying -------------------------------------------------
   // A barcode may arrive explicitly, or as an all-digit search query.
@@ -795,10 +856,13 @@ Return ONLY a valid JSON object (no markdown) with this exact structure:
   ],
   "historicalPriceRange": {"lowestEver": 19.99, "averagePrice": 26.99, "highestPrice": 34.99},
   "verdict": "One-line buying verdict.",
-  "geminiDescription": "A few sentences of factual detail about the product."
+  "geminiDescription": "A few sentences of factual detail about the product.",
+  "rating": {"stars": 4.6, "count": 1200, "source": "Amazon", "sourceUrl": "https://www.amazon.com/dp/example"}
 }
 
-Rules: prices are USD numbers and are estimates; only include specs you are confident about. Do NOT include customer ratings, review counts or review quotes. If you are not sure about a value, leave it out rather than inventing it.`;
+Rules: prices are USD numbers and are estimates; only include specs you are confident about.
+For rating, search the web and include stars (0 to 5), the review count, the site name, and the exact page URL only when you actually read that rating on a page in your search results. The rating must be for this exact product. If you cannot find one, set "rating" to null. Never estimate or invent a star rating, review count, or review quote.
+If you are not sure about a value, leave it out rather than inventing it.`;
 
   const queryTerm = correctionHint || groundTruth?.name || textQuery || "Scanned Item";
 
@@ -806,10 +870,10 @@ Rules: prices are USD numbers and are estimates; only include specs you are conf
   // (prices are estimates anyway), so popular items come back in about a second.
   // Photos and corrections always get a fresh analysis.
   const cacheKey = !hasPhoto && !correctionHint
-    ? `scancache:v1:${normalizedCode ? "b:" + normalizedCode : "q:" + hashShort(String(textQuery || "").trim().toLowerCase(), 32)}`
+    ? `scancache:v2:${normalizedCode ? "b:" + normalizedCode : "q:" + hashShort(String(textQuery || "").trim().toLowerCase(), 32)}`
     : null;
   const cache = cacheKey ? getStore() : null;
-  const historyKey = cacheKey ? cacheKey.replace(/^scancache:v1:/, "") : null;
+  const historyKey = cacheKey ? cacheKey.replace(/^scancache:v2:/, "") : null;
   if (cache && cacheKey) {
     try {
       const hit = await cache.get<any>(cacheKey);
@@ -831,45 +895,101 @@ Rules: prices are USD numbers and are estimates; only include specs you are conf
   }
 
   try {
-    const parts: any[] = [];
-    if (hasPhoto) {
-      parts.push({ inlineData: { mimeType: detectedMimeType, data: cleanBase64 } });
-    }
-    parts.push({ text: promptText });
-
     let responseText = "";
     let aiError = "";
+    let provider: "gemini" | "anthropic" = "gemini";
     // One time budget for the whole scan. Grounded search is still Gemini; Claude runs
     // only after grounded and plain JSON Gemini both fail. scanQuota counts the response
     // once, so a fallback does not consume a second daily scan.
-    const contents = { parts };
     const scanDeadline = geminiBudgetDeadline(startedAt + AI_BUDGET_MS);
-    const acceptScan = (text: string) => {
-      normalizeProductScanResult(extractAndParseJSON(text), queryTerm, identification, groundTruth);
+    const smallPhoto = hasPhoto ? downscaleJpegBase64(cleanBase64, PHOTO_FIRST_EDGE) : null;
+    const firstImage = hasPhoto ? (smallPhoto!.shrunk ? smallPhoto!.data : cleanBase64) : null;
+    const firstMime = smallPhoto?.shrunk ? "image/jpeg" : detectedMimeType;
+    const retryImage = hiResBase64 || (smallPhoto?.shrunk ? cleanBase64 : "");
+    const retryMime = hiResBase64 ? "image/jpeg" : detectedMimeType;
+    const canRetry = !!hasPhoto && !!retryImage && retryImage !== firstImage;
+    let photoUpgraded = false;
+    let ratingGrounded = false;
+    let ratingResponse: any = null;
+
+    const imageParts = (data: string | null, mime: string) => {
+      const parts: any[] = [];
+      if (data) parts.push({ inlineData: { mimeType: mime, data } });
+      parts.push({ text: promptText });
+      return { parts };
     };
+    // Claude sees whatever image the last Gemini attempt used.
+    let scanContents = imageParts(firstImage, firstMime);
+
+    const acceptScan = (text: string, model?: string, rejectUnreadable = false) => {
+      const parsed = extractAndParseJSON(text);
+      // Lite is cheap. A reply with no price is not good enough: try the stronger model.
+      if (!hasPhoto && model === LITE_MODEL && !hasUsablePrice(parsed)) throw new Error("Result missing a price");
+      normalizeProductScanResult(parsed, queryTerm, identification, groundTruth);
+      if (rejectUnreadable && photoUnreadable(parsed)) throw new Error("photo unreadable");
+    };
+
+    const runScanGemini = async (config: any, deadline: number, perModelMs?: number) => {
+      const attempt = (image: string | null, mime: string, models: string[], rejectUnreadable: boolean) => {
+        scanContents = imageParts(image, mime);
+        return generateWithFallbackRaw(
+          { contents: scanContents, config },
+          {
+            deadline,
+            perModelMs,
+            models,
+            purpose: "scan",
+            accept: (text, model) => acceptScan(text, model, rejectUnreadable),
+          },
+        );
+      };
+      if (!hasPhoto) return attempt(null, detectedMimeType, modelsForScan(false), false);
+      const image = photoUpgraded && retryImage ? retryImage : firstImage;
+      const mime = photoUpgraded && retryImage ? retryMime : firstMime;
+      const models = !photoUpgraded && canRetry ? [modelsForScan(true)[0]] : modelsForScan(true);
+      try {
+        return await attempt(image, mime, models, !photoUpgraded && canRetry);
+      } catch (err) {
+        if (photoUpgraded || !canRetry || !isSoftAiFailure(err)) {
+          if (!photoUpgraded && canRetry && !isSoftAiFailure(err)) {
+            // Quota or timeout: keep going through the other models at this size.
+            return attempt(firstImage, firstMime, modelsForScan(true).slice(1), false);
+          }
+          throw err;
+        }
+        photoUpgraded = true;
+        console.log("AI scan photo retry at higher resolution");
+        return attempt(retryImage, retryMime, [modelsForScan(true)[0]], false);
+      }
+    };
+
+    console.log(`AI scan route=${hasPhoto ? "photo" : "lite-first"}`);
 
     try {
       const result = await runAiFallback({
         purpose: "scan",
         anthropicKey: anthropicApiKey(),
-        accept: acceptScan,
+        accept: (text) => acceptScan(text),
         geminiAttempts: [
           async () => {
             // JSON response mode and search tools can't be combined, so grounded replies are parsed from text.
-            if (!SEARCH_GROUNDING) throw new Error("search grounding off");
-            return generateWithFallback({
-              contents,
-              config: { tools: [{ googleSearch: {} }] },
-            }, { deadline: Math.min(scanDeadline, Date.now() + 30_000), accept: acceptScan });
+            if (!searchGrounding()) throw new Error("search grounding off");
+            const out = await runScanGemini({ tools: [{ googleSearch: {} }] }, Math.min(scanDeadline, Date.now() + 30_000));
+            ratingGrounded = true;
+            ratingResponse = out.response;
+            return out.text;
           },
-          () => generateWithFallback({
-            contents,
-            config: { responseMimeType: "application/json" },
-          }, { deadline: scanDeadline, perModelMs: 20_000, accept: acceptScan }),
+          async () => {
+            const out = await runScanGemini({ responseMimeType: "application/json" }, scanDeadline, 20_000);
+            ratingGrounded = false;
+            ratingResponse = null;
+            return out.text;
+          },
         ],
-        claude: () => callAnthropic(contents, claudeSignal()),
+        claude: () => callAnthropic(scanContents, claudeSignal()),
       });
       responseText = result.text;
+      provider = result.provider;
     } catch (aiErr: any) {
       aiError = redactSecrets(String(aiErr?.message || aiErr)).slice(0, 300);
       console.warn("Scan AI failed:", aiError);
@@ -878,10 +998,13 @@ Rules: prices are USD numbers and are estimates; only include specs you are conf
     if (responseText) {
       try {
         const parsed = extractAndParseJSON(responseText);
-        const normalized = normalizeProductScanResult(parsed, queryTerm, identification, groundTruth);
+        const grounded = ratingGrounded && provider === "gemini" ? groundedSources(ratingResponse) : null;
+        const starRating = grounded ? cleanEmbeddedRating(parsed, grounded.domains, grounded.redirects) : null;
+        const normalized = normalizeProductScanResult(parsed, queryTerm, identification, groundTruth, starRating);
+        await rememberSuggestion(normalized.productName, typeof textQuery === "string" ? textQuery : "");
         if (cache && cacheKey) {
           // Awaited: a serverless function can be frozen right after it responds.
-          await cache.set(cacheKey, normalized, { ex: SCAN_CACHE_SECONDS }).catch((err: any) => console.warn("Scan cache write failed:", err?.message || err));
+          await cache.set(cacheKey, normalized, { ex: scanCacheSeconds() }).catch((err: any) => console.warn("Scan cache write failed:", err?.message || err));
         }
         if (linkCode?.ok) await rememberBarcode(linkCode.code, normalized);
         const history = historyKey ? await recordPriceHistory(historyKey, normalized) : null;
@@ -912,6 +1035,7 @@ app.post(["/api/ask", "/api/ask/"], async (req, res) => {
   if (!question || !productName) {
     return res.status(400).json({ success: false, error: "Missing product information or question." });
   }
+  if (await blockAuxAi(req, res, "model")) return;
 
   try {
     const promptText = `You are PriceLens AI, an expert, objective product advisor and buyer assistant.
@@ -933,22 +1057,23 @@ Provide a direct, accurate, and structured answer to the user's question. Includ
       claude: () => callAnthropic(promptText, claudeSignal()),
     });
 
-    return res.json({ success: true, answer: answerText || "No response generated." });
+    if (!answerText?.trim()) {
+      return res.status(502).json({ success: false, error: "No answer was returned. Please try again." });
+    }
+    return res.json({ success: true, answer: answerText });
   } catch (error: any) {
     console.error("Ask API error:", error?.message || error);
-    // Provide a helpful fallback answer if quota/rate limits occur
-    return res.json({
-      success: true,
-      answer: `Based on standard specifications for ${productName} (${brand}), it generally delivers reliable performance in the ${category} category. For detailed specifics on "${question}", we recommend checking the official manufacturer specifications sheet or user manual.`
+    return res.status(502).json({
+      success: false,
+      error: "Couldn't answer that question right now. Please try again.",
     });
   }
 });
 
 // Coupon finder: on demand from the result screen ("Find coupons"). Uses Google Search grounding,
-// keeps only coupons whose source page Google actually returned, and caches answers for a day.
+// keeps only coupons whose source page Google actually returned, and caches answers for 12–24 hours.
 // Claude is not a fallback here (or for ratings and store deals): those replies are kept only
 // when Google Search grounding cites the source page, which Claude cannot supply.
-const COUPON_CACHE_SECONDS = 86400;
 // Less model "thinking" keeps the search fast; override with COUPON_THINKING (e.g. "medium").
 const COUPON_THINKING = process.env.COUPON_THINKING || "low";
 app.post(["/api/coupons", "/api/coupons/"], async (req, res) => {
@@ -958,10 +1083,11 @@ app.post(["/api/coupons", "/api/coupons/"], async (req, res) => {
   if (productName.length < 2) {
     return res.status(400).json({ success: false, error: "Product name required." });
   }
+  if (await blockAuxAi(req, res, "model")) return;
   const links = fallbackCouponLinks(productName, brand);
   const empty: CouponResult = { coupons: [], links, searchedAt: new Date().toISOString() };
   // Without billing/search grounding there is no trustworthy source for coupons: just give links.
-  if (!resolveGeminiKey().key || !SEARCH_GROUNDING) {
+  if (!resolveGeminiKey().key || !searchGrounding()) {
     return res.json({ success: true, ...empty, searched: false });
   }
 
@@ -998,8 +1124,7 @@ app.post(["/api/coupons", "/api/coupons/"], async (req, res) => {
       console.info(`Coupons for "${productName}": kept ${coupons.length} of ${rawCount}; grounded sites: ${[...grounded.domains].join(", ") || "none"}; sources: ${(parsed?.coupons || []).map((c: any) => domainOf(c?.sourceUrl) || "?").join(", ")}; metadata keys: ${gm ? Object.keys(gm).join(",") : "none"}; queries: ${JSON.stringify(gm?.webSearchQueries || [])}; chunks: ${Array.isArray(gm?.groundingChunks) ? gm.groundingChunks.length : 0}; candidates: ${response?.candidates?.length ?? 0}; sample chunk: ${JSON.stringify(gm?.groundingChunks?.[0] || null).slice(0, 200)}`);
     }
     const result: CouponResult = { coupons, links, searchedAt: new Date().toISOString() };
-    // "Nothing found" is re-checked sooner than a real result.
-    if (store) await store.set(key, result, { ex: coupons.length ? COUPON_CACHE_SECONDS : 6 * 3600 }).catch(() => {});
+    if (store) await store.set(key, result, { ex: couponCacheSeconds() }).catch(() => {});
     return res.json({ success: true, ...result, searched: true });
   } catch (err: any) {
     console.warn("Coupon search failed:", err?.message || err);
@@ -1013,7 +1138,8 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
   const productName = typeof req.body?.productName === "string" ? req.body.productName.trim().slice(0, 200) : "";
   const brand = typeof req.body?.brand === "string" ? req.body.brand.trim().slice(0, 80) : "";
   if (productName.length < 2) return res.status(400).json({ success: false, error: "Product name required." });
-  if (!resolveGeminiKey().key || !SEARCH_GROUNDING) return res.json({ success: true, rating: null });
+  if (await blockAuxAi(req, res, "model")) return;
+  if (!resolveGeminiKey().key || !searchGrounding()) return res.json({ success: true, rating: null });
   const db = getStore();
   const key = `rating:v1:${hashShort(ratingCacheKey(productName, brand), 32)}`;
   if (db) {
@@ -1043,7 +1169,7 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
 
 /** Coupon search for the weekly coupon alerts. Shares the product coupon finder's day-long cache and checks. */
 async function findCouponsForAlert(productName: string, brand?: string) {
-  if (!resolveGeminiKey().key || !SEARCH_GROUNDING) return [];
+  if (!resolveGeminiKey().key || !searchGrounding()) return [];
   const db = getStore();
   const key = `coupons:v5:${hashShort(couponCacheKey(productName, brand), 32)}`;
   if (db) {
@@ -1062,18 +1188,18 @@ async function findCouponsForAlert(productName: string, brand?: string) {
   if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask());
   const grounded = groundedSources(response);
   const coupons = cleanCoupons(extractAndParseJSON(text), grounded.domains, new Date(), grounded.redirects);
-  if (db) await db.set(key, { coupons, links: fallbackCouponLinks(productName, brand), searchedAt: new Date().toISOString() } as CouponResult, { ex: coupons.length ? COUPON_CACHE_SECONDS : 6 * 3600 }).catch(() => {});
+  if (db) await db.set(key, { coupons, links: fallbackCouponLinks(productName, brand), searchedAt: new Date().toISOString() } as CouponResult, { ex: couponCacheSeconds() }).catch(() => {});
   return coupons;
 }
 
 // Deals page: current coupons for a store from a fixed list, same grounded search and checks as the
-// product coupon finder. Cached for 12 hours so page views don't each pay for a search.
-const DEALS_CACHE_SECONDS = 12 * 3600;
+// product coupon finder. Cached for 12–24 hours so page views don't each pay for a search.
 app.get(["/api/deals", "/api/deals/"], async (req, res) => {
   const storeName = dealStore(req.query.store);
   if (!storeName) return res.status(400).json({ success: false, error: "Pick one of the listed stores.", stores: DEAL_STORES });
+  if (await blockAuxAi(req, res, "model")) return;
   const empty: CouponResult = { coupons: [], links: fallbackCouponLinks(`${storeName} promo code`), searchedAt: new Date().toISOString() };
-  if (!resolveGeminiKey().key || !SEARCH_GROUNDING) return res.json({ success: true, ...empty, store: storeName, searched: false });
+  if (!resolveGeminiKey().key || !searchGrounding()) return res.json({ success: true, ...empty, store: storeName, searched: false });
   const db = getStore();
   const key = `deals:v1:${storeName.toLowerCase().replace(/[^a-z]/g, "")}`;
   if (db) {
@@ -1094,7 +1220,7 @@ app.get(["/api/deals", "/api/deals/"], async (req, res) => {
     const grounded = groundedSources(response);
     const coupons = cleanCoupons(extractAndParseJSON(text), grounded.domains, new Date(), grounded.redirects);
     const result: CouponResult = { coupons, links: empty.links, searchedAt: new Date().toISOString() };
-    if (db) await db.set(key, result, { ex: coupons.length ? DEALS_CACHE_SECONDS : 3 * 3600 }).catch(() => {});
+    if (db) await db.set(key, result, { ex: dealsCacheSeconds() }).catch(() => {});
     return res.json({ success: true, ...result, store: storeName, searched: true });
   } catch (err: any) {
     console.warn("Deals search failed:", err?.message || err);
@@ -1102,102 +1228,23 @@ app.get(["/api/deals", "/api/deals/"], async (req, res) => {
   }
 });
 
-// Autocomplete / Search Suggestions (Low Latency)
+// Autocomplete from names SwiftScan has already priced, plus a short static list. No model call.
 app.post(["/api/autocomplete", "/api/autocomplete/"], async (req, res) => {
-  const { query } = req.body || {};
-  
-  const q = typeof query === "string" ? query.trim().toLowerCase().slice(0, 80) : "";
-  // Suggestions use the same AI allowance as scans, so wait for 3 letters and reuse answers for a week.
-  if (q.length < 3) {
-    return res.json({ suggestions: [] });
-  }
-  const store = getStore();
-  const key = `suggest:v1:${hashShort(q, 32)}`;
-  if (store) {
-    try {
-      const hit = await store.get<string[]>(key);
-      if (Array.isArray(hit)) return res.json({ suggestions: hit });
-    } catch {}
-  }
-
-  const prompt = `You are a fast product search autocomplete engine. Given the partial query "${query}", provide a JSON array of 5 popular product search strings that start with or relate to this query. Focus on consumer electronics, home goods, or apparel. Only return a JSON array of strings. Example: ["sony headphones", "sony tv 4k", "sony camera"]`;
-  try {
-    const { text: suggestionsText } = await runAiFallback({
-      purpose: "autocomplete",
-      anthropicKey: anthropicApiKey(),
-      accept: (text) => acceptJsonArray(text, "Autocomplete"),
-      geminiAttempts: [
-        () => generateWithFallback({
-          contents: prompt,
-          config: { responseMimeType: "application/json" },
-        }, {
-          deadline: geminiBudgetDeadline(Date.now() + AI_BUDGET_MS),
-          accept: (text) => acceptJsonArray(text, "Autocomplete"),
-        }),
-      ],
-      claude: () => callAnthropic(prompt, claudeSignal()),
-    });
-    const parsed = JSON.parse(suggestionsText);
-    const suggestions = Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string").slice(0, 6) : [];
-    if (store && suggestions.length) await store.set(key, suggestions, { ex: 7 * 86400 }).catch(() => {});
-    return res.json({ suggestions });
-  } catch (error) {
-    return res.json({ suggestions: generateFallbackSuggestions(query) });
-  }
+  if (await blockAuxAi(req, res, "light")) return;
+  const q = typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 80) : "";
+  if (q.length < 2) return res.json({ suggestions: [] });
+  const suggestions = suggestProducts(q, await suggestionCatalog());
+  return res.json({ suggestions });
 });
 
-function generateFallbackSuggestions(query: string): string[] {
-  const q = query.toLowerCase().trim();
-  return [
-    `${q} best deals`,
-    `${q} price comparison`,
-    `${q} reviews & specs`,
-    `${q} latest model`,
-    `${q} sale prices`
-  ];
-}
-
-// Find Local Stores
+// Local stores no longer call a model. The app links out to a maps search.
 app.post(["/api/local-stores", "/api/local-stores/"], async (req, res) => {
-  const { productName, location } = req.body || {};
-  
-  if (!productName) {
-    return res.status(400).json({ success: false, error: "Product name required" });
-  }
-
-  const locString = location || "nearby retail hubs";
-  const prompt = `Find 3-5 major retail store chains near ${locString} that typically carry "${productName}". Provide store name, sample address, and why they carry it. Return JSON array with keys: name, address, reason.`;
-
-  try {
-    const { text: storesText } = await runAiFallback({
-      purpose: "local-stores",
-      anthropicKey: anthropicApiKey(),
-      accept: (text) => acceptJsonArray(text, "Local stores"),
-      geminiAttempts: [
-        () => generateWithFallback({
-          contents: prompt,
-          config: { responseMimeType: "application/json" },
-        }, {
-          deadline: geminiBudgetDeadline(Date.now() + AI_BUDGET_MS),
-          accept: (text) => acceptJsonArray(text, "Local stores"),
-        }),
-      ],
-      claude: () => callAnthropic(prompt, claudeSignal()),
-    });
-    return res.json({ success: true, stores: JSON.parse(storesText) });
-  } catch (error: any) {
-    console.error("Local stores error:", error?.message || error);
-    return res.json({ success: true, stores: getDefaultLocalStores(productName) });
-  }
+  if (await blockAuxAi(req, res, "light")) return;
+  const productName = typeof req.body?.productName === "string" ? req.body.productName.trim().slice(0, 200) : "";
+  const location = typeof req.body?.location === "string" ? req.body.location.trim().slice(0, 120) : "";
+  if (!productName) return res.status(400).json({ success: false, error: "Product name required" });
+  return res.json({ success: true, stores: [], mapsUrl: mapsSearchUrl(productName, location) });
 });
-
-function getDefaultLocalStores(productName: string) {
-  return [
-    { name: "Best Buy", address: "100 Retail Pkwy", reason: `Carries top brands in consumer tech & ${productName}.` },
-    { name: "Target", address: "250 Shopping Plaza", reason: "In-stock inventory for popular electronics and home goods." },
-    { name: "Walmart Supercenter", address: "500 Commercial Rd", reason: "Competitive in-store pricing and everyday low rates." }
-  ];
-}
 
 // Explicit 404 handler for unknown /api routes
 app.all("/api/*", (req, res) => {

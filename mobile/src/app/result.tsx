@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
@@ -15,6 +15,7 @@ import { getAffiliateConfig, getAffiliateUrl, hasAffiliateIds } from '../lib/aff
 import * as api from '../lib/api';
 import { enablePushAlerts } from '../lib/push';
 import { useApp } from '../lib/store';
+import { starFills } from '../lib/stars';
 import { colors, money, radius, ratingStyle } from '../lib/theme';
 import type { ProductScanResult } from '../lib/types';
 
@@ -84,7 +85,7 @@ export default function ResultScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{r.productName}</Text>
             <Text style={styles.meta}>{[r.brand, r.category].filter(Boolean).join(' · ')}</Text>
-            <RatingRow r={r} />
+            {r.starRating ? <RatingRow rating={r.starRating} /> : null}
           </View>
         </View>
         <View style={styles.identRow}>
@@ -137,6 +138,7 @@ export default function ResultScreen() {
 
         {config?.accounts?.enabled ? <PriceAlert r={r} signedIn={!!user} /> : null}
         <AskQuestion r={r} />
+        <ReviewLookup r={r} />
         <LocalStores r={r} />
 
         <SecondaryButton
@@ -427,26 +429,53 @@ function LocalStores({ r }: { r: ProductScanResult }) {
   );
 }
 
-function RatingRow({ r }: { r: ProductScanResult }) {
-  const [rating, setRating] = useState<api.ProductRating | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    api.findRating(r).then((v) => {
-      if (!cancelled) setRating(v);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [r]);
-  if (!rating) return null;
+function RatingRow({ rating }: { rating: NonNullable<ProductScanResult['starRating']> }) {
   return (
     <Pressable onPress={() => Linking.openURL(rating.sourceUrl).catch(() => {})} style={styles.ratingRow} accessibilityRole="link">
-      <Ionicons name="star" size={14} color="#fbbf24" />
+      <View style={{ flexDirection: 'row' }}>
+        {starFills(rating.stars).map((fill, i) => (
+          <Ionicons
+            key={i}
+            name={fill === 'full' ? 'star' : fill === 'half' ? 'star-half' : 'star-outline'}
+            size={14}
+            color={fill === 'empty' ? 'rgba(244,114,182,0.35)' : colors.pink400}
+          />
+        ))}
+      </View>
       <Text style={styles.ratingText}>
-        {rating.rating.toFixed(1)}
-        {rating.reviewCount ? ` (${rating.reviewCount.toLocaleString()})` : ''} · {rating.source}
+        {rating.stars.toFixed(1)}
+        {rating.count ? ` (${rating.count.toLocaleString()})` : ''} · {rating.source}
       </Text>
     </Pressable>
+  );
+}
+
+/** Separate rating lookup, only after someone asks. Skipped when the price check already included one. */
+function ReviewLookup({ r }: { r: ProductScanResult }) {
+  const [opened, setOpened] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [rating, setRating] = useState<api.ProductRating | null>(null);
+  if (r.starRating) return null;
+  const load = async () => {
+    setOpened(true);
+    if (rating || loading) return;
+    setLoading(true);
+    setRating(await api.findRating(r));
+    setLoading(false);
+  };
+  return (
+    <Card style={{ gap: 10 }}>
+      <SectionTitle>Reviews</SectionTitle>
+      {!opened ? (
+        <SecondaryButton title="Check the star rating" onPress={load} icon={<Ionicons name="star-outline" size={18} color={colors.pink400} />} />
+      ) : loading ? (
+        <ActivityIndicator color={colors.pink400} />
+      ) : rating ? (
+        <RatingRow rating={{ stars: rating.rating, count: rating.reviewCount, source: rating.source, sourceUrl: rating.sourceUrl }} />
+      ) : (
+        <Text style={[styles.body, { color: colors.textMuted }]}>No verified star rating found, so none is shown.</Text>
+      )}
+    </Card>
   );
 }
 

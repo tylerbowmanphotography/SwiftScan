@@ -9,6 +9,8 @@
  * https://platform.claude.com/docs/en/models/haiku-5-5/overview
  */
 
+import { estimateTokens } from "./cost";
+
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
 export const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
 export const ANTHROPIC_VERSION = "2023-06-01";
@@ -176,7 +178,7 @@ export async function runAiFallback(opts: AiFallbackOptions): Promise<{ text: st
     log(`AI provider=anthropic unparseable purpose=${opts.purpose}: ${redactSecrets(errText(err)).slice(0, 300)}`);
     throw err instanceof Error ? err : new Error(redactSecrets(errText(err)));
   }
-  log(`AI provider=anthropic model=${anthropicModel()} purpose=${opts.purpose}`);
+  log(`AI provider=anthropic model=${anthropicModel()} purpose=${opts.purpose} tokens~${estimateTokens(text)}`);
   return { text, provider: "anthropic" };
 }
 
