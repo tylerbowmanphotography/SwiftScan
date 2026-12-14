@@ -59,6 +59,8 @@ export interface ProductScanResult {
   /** Only present when backed by a real source; the app has none yet, so normally omitted. */
   rating?: number;
   totalReviewsCount?: number;
+  /** Average star rating read from a page Google Search cited. Omitted when it was not grounded. */
+  starRating?: { stars: number; count?: number; source: string; sourceUrl: string };
   reviewSentiment?: ReviewSentiment;
   identification?: ProductIdentification;
   pricesAreEstimates?: boolean;

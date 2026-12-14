@@ -15,4 +15,6 @@ test("buy timing: position inside the recorded range", () => {
   assert.equal(buyTiming({ ...base, good: 100 })!.verdict, "MID");
   assert.equal(buyTiming({ ...base, good: 118 })!.verdict, "WAIT");
   assert.equal(buyTiming({ good: 100, checks: 8, low: 99, high: 101 })!.verdict, "STABLE");
+  assert.match(buyTiming({ good: 379.99, checks: 8, low: 300, high: 500 })!.detail, /\$379\.99/);
+  assert.equal(/\$380(?!\.)/.test(buyTiming({ good: 379.99, checks: 8, low: 300, high: 500 })!.detail), false);
 });

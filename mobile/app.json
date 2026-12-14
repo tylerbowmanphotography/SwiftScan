@@ -3,7 +3,7 @@
     "name": "SwiftScan",
     "slug": "swiftscan",
     "scheme": "swiftscan",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -61,8 +61,40 @@
       ],
       "expo-font",
       "expo-iap",
-      ["expo-notifications", { "enableRemoteNotifications": true }],
-      "expo-app-intents"
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": true
+        }
+      ],
+      "expo-app-intents",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "store.swiftscan.app.widget",
+          "groupIdentifier": "group.store.swiftscan.app",
+          "enableAndroid": false,
+          "widgets": [
+            {
+              "name": "PriceWidget",
+              "displayName": "Price check",
+              "description": "Your last price check, its fair price, and how many scans are left today.",
+              "ios": {
+                "contentMarginsDisabled": true,
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryCircular",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ],
+                "initialLayout": "./src/widgets/PriceWidget.tsx"
+              },
+              "android": null
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,

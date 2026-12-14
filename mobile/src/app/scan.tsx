@@ -9,6 +9,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/ui';
 import { prepareForScan } from '../lib/image';
+import { normalizeScannedCode } from '../lib/barcode';
 import { donateToSiri } from '../lib/siri';
 import { colors } from '../lib/theme';
 import { useRunScan } from '../lib/useRunScan';
@@ -17,7 +18,7 @@ const WIDE_LENS = 'AVCaptureDeviceTypeBuiltInWideAngleCamera';
 // The ultra-wide lens focuses much closer (macro on iPhone Pro models): good for small barcodes and labels.
 const CLOSE_UP_LENS = 'AVCaptureDeviceTypeBuiltInUltraWideCamera';
 
-const PRODUCT_BARCODES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'itf14', 'code128'] as const;
+const PRODUCT_BARCODES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'itf14', 'code128', 'code39'] as const;
 
 export default function ScanScreen() {
   const insets = useSafeAreaInsets();
@@ -47,8 +48,8 @@ export default function ScanScreen() {
     }, 1500);
 
   const onBarcode = async (res: BarcodeScanningResult) => {
-    const code = res.data?.replace(/\D/g, '');
-    if (locked.current || !code || code.length < 8 || code.length > 14) return;
+    const code = normalizeScannedCode(res.data);
+    if (locked.current || !code) return;
     if (code === missed || code === pendingBarcode.current) return;
     locked.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -68,7 +69,7 @@ export default function ScanScreen() {
     try {
       const img = await prepareForScan(uri, width);
       const linkBarcode = pendingBarcode.current ?? undefined;
-      const out = await run({ imageBase64: img.base64, mimeType: img.mimeType, linkBarcode }, 'camera', { thumbnailUrl: img.uri });
+      const out = await run({ imageBase64: img.base64, imageBase64Hi: img.hiResBase64, mimeType: img.mimeType, linkBarcode }, 'camera', { thumbnailUrl: img.uri });
       if (out.kind === 'found') {
         pendingBarcode.current = null;
         setMissed(null);

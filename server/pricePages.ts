@@ -19,7 +19,7 @@ export const SITEMAP_PAGE_SIZE = 5000;
 const INDEX = "pricepages:v1";
 const MODS = "pricepages:v1:mod";
 const BACKFILL_LOCK = "pricepages:v1:backfill-lock";
-const SCAN_CACHE_PREFIX = "scancache:v1:";
+const SCAN_CACHE_PREFIXES = ["scancache:v1:", "scancache:v2:"];
 const pageKey = (slug: string) => `pricepage:v1:${slug}`;
 
 export interface StoreLink {
@@ -122,9 +122,14 @@ export function publicImage(url?: string): string | undefined {
 }
 
 export function groundedRating(raw: any): GroundedRating | undefined {
-  const r = raw?.rating && typeof raw.rating === "object" ? raw.rating : null;
-  if (!r || typeof r.rating === "undefined") return;
-  const rating = typeof r.rating === "number" ? r.rating : Number(r.rating);
+  // Scan results store a grounded rating as starRating: { stars, count, source, sourceUrl }.
+  // A bare rating number is not a source, so it is ignored.
+  const embedded = raw?.starRating && typeof raw.starRating === "object" ? raw.starRating : null;
+  const legacy = !embedded && raw?.rating && typeof raw.rating === "object" ? raw.rating : null;
+  const r = embedded || legacy;
+  if (!r) return;
+  const stars = embedded ? r.stars : r.rating;
+  const rating = typeof stars === "number" ? stars : Number(stars);
   const sourceUrl = typeof r.sourceUrl === "string" ? r.sourceUrl.trim() : "";
   let parsed: URL;
   try {
@@ -136,7 +141,8 @@ export function groundedRating(raw: any): GroundedRating | undefined {
   if (!Number.isFinite(rating) || rating < 1 || rating > 5) return;
   const source = String(r.source || parsed.hostname).trim().slice(0, 40);
   if (!source) return;
-  const reviewCount = Number.isInteger(r.reviewCount) && r.reviewCount > 0 ? r.reviewCount : undefined;
+  const countRaw = embedded ? r.count : r.reviewCount;
+  const reviewCount = Number.isInteger(countRaw) && countRaw > 0 ? countRaw : undefined;
   return { rating: Math.round(rating * 10) / 10, reviewCount, source, sourceUrl };
 }
 
@@ -289,7 +295,7 @@ export async function backfillScanCache(store: Store, limit = 200): Promise<numb
   await store.set(BACKFILL_LOCK, 1, { ex: 10 * 60 });
   let keys: string[] = [];
   try {
-    keys = await store.keys(`${SCAN_CACHE_PREFIX}*`);
+    for (const prefix of SCAN_CACHE_PREFIXES) keys.push(...await store.keys(`${prefix}*`));
   } catch (err: any) {
     console.warn("Price page backfill scan failed:", err?.message || err);
     return 0;
@@ -298,10 +304,11 @@ export async function backfillScanCache(store: Store, limit = 200): Promise<numb
   const started = Date.now();
   for (const key of keys) {
     if (n >= limit || Date.now() - started > 8000) break;
-    if (!key.startsWith(SCAN_CACHE_PREFIX)) continue;
+    const prefix = SCAN_CACHE_PREFIXES.find((p) => key.startsWith(p));
+    if (!prefix) continue;
     const hit = await store.get<any>(key);
     if (!hit?.productName) continue;
-    const id = key.slice(SCAN_CACHE_PREFIX.length);
+    const id = key.slice(prefix.length);
     const barcode = id.startsWith("b:") ? id.slice(2) : undefined;
     const page = await publishPricePage(store, hit, { barcode, onlyIfMissing: true });
     if (page && isIndexable(page)) n++;

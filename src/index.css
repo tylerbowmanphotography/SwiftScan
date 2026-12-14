@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Class on <html>, not the OS media query, so the theme button actually changes the page. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * SwiftScan design tokens.
  * Components use the `pink-*` utility names, so the brand scale lives here once.

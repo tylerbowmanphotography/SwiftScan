@@ -89,13 +89,13 @@ export const ScanHistoryDrawer: React.FC<ScanHistoryDrawerProps> = ({
     });
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
+  const formatCurrency = (amount: number) =>
+    new Intl.NumberFormat('en-US', {
       style: 'currency',
       currency: 'USD',
-      maximumFractionDigits: 0,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(amount);
-  };
 
   const getScanTypeLabel = (type?: string) => {
     switch (type) {
@@ -326,12 +326,18 @@ export const ScanHistoryDrawer: React.FC<ScanHistoryDrawerProps> = ({
                       {/* Pricing & Badges row */}
                       <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-black text-pink-700 dark:text-pink-300">
-                            {formatCurrency(item.scanResult.goodPrice)}
-                          </span>
-                          <span className="text-[10px] text-slate-400 line-through">
-                            {formatCurrency(item.scanResult.msrp)}
-                          </span>
+                          {typeof item.scanResult.goodPrice === 'number' ? (
+                            <span className="text-xs font-black text-pink-700 dark:text-pink-300">
+                              {formatCurrency(item.scanResult.goodPrice)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold text-slate-500">Price unavailable</span>
+                          )}
+                          {typeof item.scanResult.msrp === 'number' && (
+                            <span className="text-[10px] text-slate-400 line-through">
+                              {formatCurrency(item.scanResult.msrp)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-1">

@@ -14,6 +14,7 @@ import {
   STORE_PAGES,
   PRICE_STALE_MS,
   publishPricePage,
+  buildPricePage,
   sharePayload,
   backfillScanCache,
   listPricePageEntries,
@@ -166,6 +167,36 @@ test("price page meta, estimate label, store link, and JSON-LD omit fake offers 
   assert.equal(isIndexable(page), true);
 });
 
+test("starRating is aggregateRating only when a source URL and review count are stored", () => {
+  const checkedAt = Date.UTC(2026, 11, 14);
+  const full = buildPricePage({
+    productName: "Sony WH-1000XM5",
+    goodPrice: 328,
+    starRating: { stars: 4.6, count: 12430, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/B0example" },
+  }, "sony-wh-1000xm5", { checkedAt });
+  assert.equal(full?.rating?.reviewCount, 12430);
+  const html = renderPricePage(full!, { now: checkedAt + 1000 });
+  const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)![1]);
+  assert.equal(ld.aggregateRating.ratingValue, 4.6);
+  assert.equal(ld.aggregateRating.reviewCount, 12430);
+  assert.equal(ld.offers, undefined);
+
+  const noCount = buildPricePage({
+    productName: "Sony WH-1000XM5",
+    goodPrice: 328,
+    starRating: { stars: 4.6, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/B0example" },
+  }, "sony-wh-1000xm5", { checkedAt });
+  const bare = renderPricePage(noCount!, { now: checkedAt + 1000 });
+  const bareLd = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(bare)![1]);
+  assert.equal(bareLd.aggregateRating, undefined);
+
+  const noPrice = buildPricePage({
+    productName: "Bare Name",
+    starRating: { stars: 4.6, count: 10, source: "Amazon", sourceUrl: "https://www.amazon.com/dp/x" },
+  }, "bare-name", { checkedAt });
+  assert.equal(isIndexable(noPrice!), false);
+});
+
 test("backfill turns cached barcodes into pages and skips entries with no price", async () => {
   const store = new MemoryStore();
   await store.set("scancache:v1:b:036000291452", {
@@ -176,8 +207,10 @@ test("backfill turns cached barcodes into pages and skips entries with no price"
     identification: { upc: "036000291452" },
   });
   await store.set("scancache:v1:q:deadbeef", { productName: "No Price Item" });
-  assert.equal(await backfillScanCache(store), 1);
-  assert.deepEqual(await store.smembers("pricepages:v1"), ["036000291452"]);
+  await store.set("scancache:v2:b:012345678905", { productName: "Newer Soap", goodPrice: 3 });
+  await store.set("scancache:v2:q:noprice", { productName: "No Price Either" });
+  assert.equal(await backfillScanCache(store), 2);
+  assert.deepEqual((await store.smembers("pricepages:v1")).sort(), ["012345678905", "036000291452"]);
   assert.equal(await backfillScanCache(store), 0);
 });
 
