@@ -1,15 +1,13 @@
 import React from 'react';
-import { Camera, Search, Smartphone, Monitor, History, ScanBarcode, Moon, Sun, UserRound } from 'lucide-react';
+import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound } from 'lucide-react';
 
 interface HeaderProps {
   onOpenScanner: () => void;
   onOpenHistory: () => void;
   onOpenSearch: () => void;
   savedCount: number;
-  isIphoneFrameMode: boolean;
   isDarkMode: boolean;
   onToggleTheme: () => void;
-  onToggleIphoneFrame: () => void;
   /** Shown only when accounts are available on the server. */
   onOpenAccount?: () => void;
   signedIn?: boolean;
@@ -20,50 +18,53 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenHistory,
   onOpenSearch,
   savedCount,
-  isIphoneFrameMode,
-  onToggleIphoneFrame,
   isDarkMode,
   onToggleTheme,
   onOpenAccount,
   signedIn,
 }) => {
+  const path = typeof window !== 'undefined' ? window.location.pathname.replace(/\/$/, '') || '/' : '/';
+  const onDeals = path === '/deals' || path.startsWith('/deals/');
+
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl supports-[backdrop-filter]:bg-white/70 dark:border-white/[0.07] dark:bg-ink-950/75">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Brand */}
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
+        {/* Brand. On marketing routes this goes home; on / it scrolls to the top. */}
         <a
           href="/"
           onClick={(e) => {
-            e.preventDefault();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (path === '/') {
+              e.preventDefault();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
           }}
-          className="group flex items-center gap-2.5"
+          className="group flex shrink-0 items-center gap-2.5"
           aria-label="SwiftScan home"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-pink-600 to-pink-800 text-white shadow-lg shadow-pink-600/30 transition-transform group-hover:scale-105">
             <ScanBarcode size={22} aria-hidden />
           </span>
-          <span className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
+          <span className="hidden text-xl font-black tracking-tight text-slate-900 min-[420px]:inline dark:text-white">
             Swift<span className="text-pink-600 dark:text-pink-400">Scan</span>
           </span>
         </a>
 
-        {/* Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={onToggleIphoneFrame}
-            className={`hidden h-11 items-center gap-2 rounded-xl border px-3 text-xs font-bold transition-all lg:flex ${
-              isIphoneFrameMode
-                ? 'border-pink-500/50 bg-pink-50 text-pink-700 dark:bg-pink-500/15 dark:text-pink-200'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/10'
+        <nav aria-label="Primary" className="flex shrink-0 items-center">
+          <a
+            href="/deals"
+            aria-current={onDeals ? 'page' : undefined}
+            className={`rounded-xl px-2.5 py-2 text-sm font-extrabold ${
+              onDeals
+                ? 'bg-pink-50 text-pink-700 dark:bg-pink-500/15 dark:text-pink-200'
+                : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/10'
             }`}
-            title="Toggle iPhone frame preview"
           >
-            {isIphoneFrameMode ? <Smartphone size={15} aria-hidden /> : <Monitor size={15} aria-hidden />}
-            <span>{isIphoneFrameMode ? 'iPhone frame' : 'Web view'}</span>
-          </button>
+            Deals
+          </a>
+        </nav>
 
+        {/* Actions */}
+        <div className="ml-auto flex items-center gap-1.5 overflow-x-auto sm:gap-2">
           {onOpenAccount && (
             <button
               type="button"
@@ -116,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenScanner}
-            className="ss-btn-primary ml-1 hidden h-11 px-5 text-sm sm:inline-flex"
+            className="ss-btn-primary ml-1 hidden h-11 shrink-0 px-5 text-sm sm:inline-flex"
           >
             <Camera size={17} aria-hidden />
             <span>Scan</span>

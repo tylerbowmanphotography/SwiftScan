@@ -41,9 +41,9 @@ export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: 
       checkSale({
         tagPrice: toNumber(tag),
         wasPrice: toNumber(was),
-        msrp: result.msrp,
-        goodPrice: result.goodPrice,
-        greatDealPrice: result.greatDealPrice,
+        msrp: result.msrp || 0,
+        goodPrice: result.goodPrice || 0,
+        greatDealPrice: result.greatDealPrice || 0,
         averagePrice: result.historicalPriceRange?.averagePrice || 0,
         highestPrice: result.historicalPriceRange?.highestPrice || 0,
       }),

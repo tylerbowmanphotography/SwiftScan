@@ -485,7 +485,8 @@ test("scan: no Gemini key is unchanged even if Claude is configured", async () =
   process.env.ANTHROPIC_API_KEY = "sk-ant-test";
   const r = await postScan({ textQuery: "Sony WH-1000XM5" });
   assert.equal(r.status, 503, r.text);
-  assert.match(r.json.error, /GEMINI_API_KEY/);
+  assert.match(r.json.error, /temporarily unavailable/);
+  assert.equal(r.json.error.includes("GEMINI_API_KEY"), false);
   assert.equal(claude, 0);
 });
 

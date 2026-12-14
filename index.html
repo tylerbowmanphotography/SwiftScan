@@ -1,7 +1,18 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      /* Apply the saved theme before paint. Keep in sync with src/utils/theme.ts (ss_theme). */
+      (function () {
+        try {
+          var stored = localStorage.getItem("ss_theme");
+          var dark = stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>SwiftScan: Snap it. Know what it's worth.</title>
     <meta name="description" content="Point your phone camera at a barcode, label or item and get an AI-estimated price range, a deal verdict, and store links to compare." />

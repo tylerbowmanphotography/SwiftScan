@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { ProductScanResult, SavedScanItem } from './types';
+import { syncPriceWidget } from './widgetSync';
 
 const HISTORY_KEY = 'swiftscan:history:v1';
 const SYNCED_FOR_KEY = 'swiftscan:synced-for';
@@ -82,6 +83,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pushTimer.current = setTimeout(() => api.saveServerItems(history), 1200);
     }
   }, [history, user]);
+
+  // Home Screen widget: last price check and today's quota, via the App Group.
+  useEffect(() => {
+    if (!ready) return;
+    syncPriceWidget(history, usage);
+  }, [ready, history, usage]);
 
   // When signed in, pull saved items from the account and merge them in.
   useEffect(() => {

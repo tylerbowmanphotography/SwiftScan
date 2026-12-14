@@ -42,6 +42,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ProductScanResult, ProductQAMessage, CouponSearch } from '../types';
 import { findCoupons, findRating, type ProductRating } from '../utils/api';
 import { starFills } from '../utils/stars';
+import { formatUsd } from '../utils/money';
+import { orderPriceTiers, readPrice } from '../utils/prices';
+import { toPublicError } from '../utils/publicError';
+import { storePageForRetailer } from '../data/stores';
 import { ReportIncorrectScanModal } from './ReportIncorrectScanModal';
 import { AdBanner } from './AdBanner';
 import { SaleCheckCard } from './SaleCheckCard';
@@ -115,32 +119,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   const [isAsking, setIsAsking] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
 
-  // Local Stores State
-  const [localStores, setLocalStores] = useState<any[]>([]);
-  const [isFetchingStores, setIsFetchingStores] = useState(false);
-  const [storesError, setStoresError] = useState<string | null>(null);
-
-  const fetchLocalStores = async () => {
-    setIsFetchingStores(true);
-    setStoresError(null);
-    try {
-      const res = await fetch('/api/local-stores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productName: result.productName }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to fetch local stores.');
-      }
-      setLocalStores(data.stores || []);
-    } catch (err: any) {
-      console.error('Local stores error:', err);
-      setStoresError(err?.message || 'Could not find local stores.');
-    } finally {
-      setIsFetchingStores(false);
-    }
-  };
+  const mapsSearchUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${result.productName} near me`)}`;
 
   // A rating from the price check is shown immediately. The separate lookup runs only
   // if that rating was omitted, and only after the Reviews tab is opened. The server caches it.
@@ -238,7 +217,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
       setQaMessages((prev) => [...prev, geminiMsg]);
     } catch (err: any) {
       console.error('Q&A error:', err);
-      setQaError(err?.message || 'Failed to reach Gemini AI. Please try again.');
+      setQaError(toPublicError(err?.message || 'Failed to reach Gemini AI. Please try again.') || 'Could not get an answer. Please try again.');
     } finally {
       setIsAsking(false);
     }
@@ -274,7 +253,13 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     }
   };
 
-  const badgeStyle = getPriceBadgeStyle(result.priceRating);
+  const badgeStyle = result.priceRating ? getPriceBadgeStyle(result.priceRating) : null;
+  const tiers = orderPriceTiers(readPrice(result.msrp), readPrice(result.goodPrice), readPrice(result.greatDealPrice));
+  const priceCards = [
+    tiers.msrp != null ? { label: 'Typical price', value: tiers.msrp, className: 'bg-slate-50 dark:bg-slate-800/60 border-slate-100 dark:border-slate-700/60', labelClass: 'text-slate-500 dark:text-slate-400', valueClass: 'text-slate-700 dark:text-slate-200' } : null,
+    tiers.goodPrice != null ? { label: 'Good deal', value: tiers.goodPrice, className: 'bg-pink-50/60 dark:bg-pink-950/40 border-pink-100 dark:border-pink-900/50', labelClass: 'text-pink-700 dark:text-pink-300', valueClass: 'text-pink-700 dark:text-pink-300' } : null,
+    tiers.greatDealPrice != null ? { label: 'Great deal', value: tiers.greatDealPrice, className: 'bg-emerald-50/60 dark:bg-emerald-950/40 border-emerald-100 dark:border-emerald-900/50', labelClass: 'text-emerald-600 dark:text-emerald-400', valueClass: 'text-emerald-600 dark:text-emerald-400' } : null,
+  ].filter((card): card is NonNullable<typeof card> => card != null);
 
   const ident = result.identification;
   const isDbVerified = !!(ident && ident.verified && ident.method === 'database');
@@ -296,17 +281,13 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30'
     : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30';
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 2,
-    }).format(amount);
-  };
+  const formatCurrency = (amount: number) => formatUsd(amount);
 
   const handleCopySummary = () => {
+    const priceLine = priceCards.map((c) => `${c.label}: ${formatUsd(c.value)}`).join(' | ') || 'Price unavailable';
     const text = `${result.productName} by ${result.brand}
-${shown ? `Rating: ${shown.stars.toFixed(1)}/5${shown.count ? ` (${shown.count.toLocaleString()} reviews)` : ''} via ${shown.source}\n` : ''}MSRP: ${formatCurrency(result.msrp)} | Target Fair Price: ${formatCurrency(result.goodPrice)}
+${shown ? `Rating: ${shown.stars.toFixed(1)}/5${shown.count ? ` (${shown.count.toLocaleString()} reviews)` : ''} via ${shown.source}
+` : ''}${priceLine}
 Verdict: ${result.verdict}
 Summary: ${result.summary}`;
     navigator.clipboard.writeText(text);
@@ -314,25 +295,11 @@ Summary: ${result.summary}`;
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Find lowest price among comparison retailers
-  const lowestPriceItem = result.priceComparison && result.priceComparison.length > 0
-    ? [...result.priceComparison].sort((a, b) => a.price - b.price)[0]
+  const pricedComparisons = (result.priceComparison || []).filter((item) => typeof item.price === 'number' && item.price > 0);
+  const lowestPriceItem = pricedComparisons.length > 0
+    ? [...pricedComparisons].sort((a, b) => (a.price as number) - (b.price as number))[0]
     : null;
-
-  const mockPriceHistory = React.useMemo(() => {
-    const currentBestPrice = lowestPriceItem ? lowestPriceItem.price : result.goodPrice;
-    const months = ['Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
-    const data = [];
-    let basePrice = currentBestPrice * 1.15; // Start roughly 15% higher 6 months ago
-    for (let i = 0; i < 6; i++) {
-      data.push({
-        month: months[i],
-        price: i === 5 ? currentBestPrice : Number((basePrice + (Math.random() * (currentBestPrice * 0.05) - (currentBestPrice * 0.025))).toFixed(2)),
-      });
-      basePrice = basePrice - (currentBestPrice * 0.03); // Trending down slowly
-    }
-    return data;
-  }, [lowestPriceItem, result.goodPrice]);
+  const historyPoints = (result.priceHistory?.points || []).filter((p) => p && typeof p.price === 'number' && p.price > 0 && p.t > 0);
 
   return (
     <div className="w-full max-w-3xl mx-auto space-y-6 pb-24">
@@ -523,40 +490,31 @@ Summary: ${result.summary}`;
             </div>
           </div>
 
-          <span className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${badgeStyle.bg}`}>
-            {badgeStyle.label}
-          </span>
+          {badgeStyle && (
+            <span className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${badgeStyle.bg}`}>
+              {badgeStyle.label}
+            </span>
+          )}
         </div>
 
-        {/* PRICE TARGET CARDS GRID */}
-        <div className="grid grid-cols-3 gap-3">
-          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-100 dark:border-slate-700/60 text-center">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
-              List MSRP
-            </span>
-            <span className="text-base sm:text-lg font-bold text-slate-400 dark:text-slate-500 line-through">
-              {formatCurrency(result.msrp)}
-            </span>
+        {priceCards.length === 0 ? (
+          <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-center text-sm font-bold text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
+            Price unavailable
+          </p>
+        ) : (
+          <div className={`grid gap-3 ${priceCards.length === 1 ? 'grid-cols-1' : priceCards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {priceCards.map((card) => (
+              <div key={card.label} className={`p-4 rounded-2xl border text-center ${card.className}`}>
+                <span className={`text-[11px] font-bold uppercase tracking-wider block mb-1 ${card.labelClass}`}>
+                  {card.label}
+                </span>
+                <span className={`text-base sm:text-xl font-bold ${card.valueClass}`}>
+                  {formatCurrency(card.value)}
+                </span>
+              </div>
+            ))}
           </div>
-
-          <div className="p-4 bg-pink-50/60 dark:bg-pink-950/40 rounded-2xl border border-pink-100 dark:border-pink-900/50 text-center">
-            <span className="text-[11px] font-bold text-pink-700 dark:text-pink-300 uppercase tracking-wider block mb-1">
-              Target (Lowest)
-            </span>
-            <span className="text-base sm:text-xl font-bold text-pink-700 dark:text-pink-300">
-              {formatCurrency(result.goodPrice)}
-            </span>
-          </div>
-
-          <div className="p-4 bg-emerald-50/60 dark:bg-emerald-950/40 rounded-2xl border border-emerald-100 dark:border-emerald-900/50 text-center">
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block mb-1">
-              Steal Deal
-            </span>
-            <span className="text-base sm:text-xl font-bold text-emerald-600 dark:text-emerald-400">
-              {formatCurrency(result.greatDealPrice)}
-            </span>
-          </div>
-        </div>
+        )}
 
         {/* VERDICT & ADVICE BANNER */}
         <div className="p-5 sm:p-6 bg-gradient-to-br from-ink-900 to-pink-950 text-white rounded-2xl shadow-lg ring-1 ring-white/10 space-y-2">
@@ -573,12 +531,13 @@ Summary: ${result.summary}`;
         </div>
 
         {/* PRICE POSITION SCALE (built only from the estimates above) */}
-        {result.historicalPriceRange && (() => {
-          const lo = result.historicalPriceRange.lowestEver;
-          const hi = result.historicalPriceRange.highestPrice;
+        {result.historicalPriceRange && typeof result.historicalPriceRange.lowestEver === 'number' && typeof result.historicalPriceRange.highestPrice === 'number' && typeof tiers.goodPrice === 'number' && (() => {
+          const lo = result.historicalPriceRange!.lowestEver as number;
+          const hi = result.historicalPriceRange!.highestPrice as number;
           const span = hi - lo;
           const pos = (v: number) => (span > 0 ? Math.max(0, Math.min(100, ((v - lo) / span) * 100)) : 50);
-          const target = pos(result.goodPrice);
+          const target = pos(tiers.goodPrice as number);
+          const average = result.historicalPriceRange!.averagePrice;
           return (
             <div className="pt-1 space-y-3">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -588,14 +547,14 @@ Summary: ${result.summary}`;
               <div className="relative pt-5 pb-1">
                 <div className="h-3 w-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-400" />
                 <div className="absolute top-0 -translate-x-1/2 flex flex-col items-center" style={{ left: `${target}%` }}>
-                  <span className="rounded-md bg-slate-900 dark:bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-white dark:text-slate-900 whitespace-nowrap">Target</span>
+                  <span className="rounded-md bg-slate-900 dark:bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-white dark:text-slate-900 whitespace-nowrap">Good deal</span>
                   <span className="h-2 w-0.5 bg-slate-900 dark:bg-white" />
                 </div>
                 <div className="absolute top-[1.55rem] h-4 w-4 -translate-x-1/2 -translate-y-0.5 rounded-full border-[3px] border-white dark:border-ink-900 bg-pink-600 shadow" style={{ left: `${target}%` }} />
               </div>
               <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
                 <span>Low <strong className="block text-sm text-slate-900 dark:text-white font-extrabold">{formatCurrency(lo)}</strong></span>
-                <span className="text-center">Average <strong className="block text-sm text-slate-900 dark:text-white font-extrabold">{formatCurrency(result.historicalPriceRange.averagePrice)}</strong></span>
+                <span className="text-center">Average <strong className="block text-sm text-slate-900 dark:text-white font-extrabold">{typeof average === 'number' ? formatCurrency(average) : '—'}</strong></span>
                 <span className="text-right">High <strong className="block text-sm text-slate-900 dark:text-white font-extrabold">{formatCurrency(hi)}</strong></span>
               </div>
             </div>
@@ -619,7 +578,8 @@ Summary: ${result.summary}`;
       <PurchaseCard result={result} />
 
       {/* NAVIGATION TABS FOR DETAILED SECTIONS */}
-      <div className="flex items-center p-1.5 bg-slate-200/70 dark:bg-white/[0.06] rounded-2xl gap-1 overflow-x-auto scrollbar-none sticky top-[4.25rem] z-20 backdrop-blur">
+      <div className="sticky top-16 z-20 -mx-4 bg-slate-50/95 px-4 py-1 dark:bg-ink-950/95 sm:mx-0 sm:px-0">
+      <div role="tablist" className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none rounded-2xl bg-slate-200 p-1.5 dark:bg-ink-900">
         {(
           [
             { id: 'overview', label: 'Summary' },
@@ -637,15 +597,12 @@ Summary: ${result.summary}`;
             type="button"
             onClick={() => {
               setActiveTab(tab.id);
-              if (tab.id === 'localStores' && localStores.length === 0 && !isFetchingStores) {
-                fetchLocalStores();
-              }
               if (tab.id === 'coupons' && !couponSearch && !isFetchingCoupons) {
                 fetchCoupons();
               }
               if (tab.id === 'reviews') loadRating();
             }}
-            className={`flex-1 min-h-11 py-2.5 px-4 text-sm font-bold rounded-xl transition-all whitespace-nowrap ${
+            className={`shrink-0 min-h-11 py-2.5 px-4 text-sm font-bold rounded-xl transition-all whitespace-nowrap ${
               activeTab === tab.id
                 ? 'bg-white dark:bg-pink-600 text-pink-700 dark:text-white shadow-md'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -654,6 +611,7 @@ Summary: ${result.summary}`;
             {tab.label}
           </button>
         ))}
+      </div>
       </div>
 
       {/* TAB CONTENT: OVERVIEW & SUMMARY */}
@@ -1018,7 +976,7 @@ Summary: ${result.summary}`;
 
                 <div className="flex items-center gap-3">
                   <span className="text-base font-extrabold text-slate-900 dark:text-white">
-                    {formatCurrency(item.price)}
+                    {typeof item.price === 'number' ? formatCurrency(item.price) : 'Price unavailable'}
                   </span>
                   <a
                     href={getAffiliateUrl(item.url, item.retailer, result.productName)}
@@ -1030,6 +988,14 @@ Summary: ${result.summary}`;
                     <span>View Deal</span>
                     <ExternalLink size={13} />
                   </a>
+                  {storePageForRetailer(item.retailer) && (
+                    <a
+                      href={`/deals/${storePageForRetailer(item.retailer)!.slug}`}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:text-pink-700 dark:border-white/10 dark:text-slate-200"
+                    >
+                      Check this store
+                    </a>
+                  )}
                 </div>
               </div>
             ))}
@@ -1056,22 +1022,23 @@ Summary: ${result.summary}`;
             </p>
           )}
 
+          {historyPoints.length >= 2 && (
           <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-800">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
               <TrendingDown size={18} className="text-pink-600" />
-              <span>Illustrative Price Trend</span>
-              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">(sample shape, not real price history)</span>
+              <span>SwiftScan price checks</span>
             </h3>
+            <p className="mb-4 text-[11px] text-slate-500 dark:text-slate-400">Estimates from SwiftScan checks of this product, not store prices.</p>
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={mockPriceHistory} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
+                <LineChart data={historyPoints.map((p) => ({ label: new Date(p.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), price: p.price }))} margin={{ top: 5, right: 20, left: 8, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} vertical={false} />
-                  <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} dy={10} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(val) => `$${val}`} />
+                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} dy={10} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} domain={['dataMin', 'dataMax']} tickFormatter={(val) => formatCurrency(Number(val))} />
                   <Tooltip
                     contentStyle={{ backgroundColor: '#0f172a', border: 'none', borderRadius: '12px', color: '#fff', fontSize: '12px' }}
                     itemStyle={{ color: 'var(--color-pink-600)', fontWeight: 'bold' }}
-                    formatter={(value: number) => [formatCurrency(value), 'Price']}
+                    formatter={(value) => [formatCurrency(Number(value)), 'SwiftScan estimate']}
                   />
                   <Line
                     type="monotone"
@@ -1085,6 +1052,7 @@ Summary: ${result.summary}`;
               </ResponsiveContainer>
             </div>
           </div>
+          )}
         </div>
       )}
 
@@ -1190,56 +1158,21 @@ Summary: ${result.summary}`;
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <MapPin size={18} className="text-pink-600" />
-              <span>Local Retailers Nearby</span>
+              <span>Find it nearby</span>
             </h3>
-            {isFetchingStores && (
-              <span className="flex items-center gap-1.5 text-xs text-pink-700 dark:text-pink-300 font-medium">
-                <Loader2 size={14} className="animate-spin" /> Fetching map data...
-              </span>
-            )}
           </div>
-
-          {storesError && (
-             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/60 dark:border-rose-900 dark:text-rose-300 rounded-xl text-xs font-semibold">
-               {storesError}
-             </div>
-          )}
-
-          {!isFetchingStores && !storesError && localStores.length === 0 && (
-             <div className="p-6 text-center text-sm text-slate-500">
-               No local stores found.
-             </div>
-          )}
-
-          {!isFetchingStores && localStores.length > 0 && (
-            <div className="space-y-3">
-              {localStores.map((store, idx) => (
-                <div key={idx} className="p-4 flex flex-col sm:flex-row justify-between gap-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-700/50">
-                  <div className="space-y-1">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white block">{store.name}</span>
-                    <span className="text-xs text-slate-500 flex items-center gap-1">
-                      <MapPin size={12} /> {store.address}
-                    </span>
-                    {store.reason && (
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 italic flex items-start gap-1">
-                        <Sparkles size={12} className="text-pink-500 shrink-0 mt-0.5" />
-                        <span>{store.reason}</span>
-                      </p>
-                    )}
-                  </div>
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.name + ' ' + store.address)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2 shrink-0 self-start sm:self-center bg-pink-50 hover:bg-pink-100 dark:bg-pink-950 dark:hover:bg-pink-900 text-pink-700 dark:text-pink-400 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5"
-                  >
-                    <span>Directions</span>
-                    <ExternalLink size={13} />
-                  </a>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Open Google Maps to search for {result.productName} near you. SwiftScan does not invent store addresses.
+          </p>
+          <a
+            href={mapsSearchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ss-btn-primary inline-flex min-h-11 px-5 text-sm"
+          >
+            <MapPin size={16} aria-hidden />
+            <span>Search Google Maps</span>
+          </a>
         </div>
       )}
 
@@ -1389,12 +1322,12 @@ Summary: ${result.summary}`;
                     
                     <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/60">
                       <div>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">Target Price</span>
-                        <span className="font-bold text-emerald-400 text-lg">{formatCurrency(result.goodPrice)}</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">Good deal</span>
+                        <span className="font-bold text-emerald-400 text-lg">{tiers.goodPrice != null ? formatCurrency(tiers.goodPrice) : 'Price unavailable'}</span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">MSRP</span>
-                        <span className="font-bold text-slate-300 text-lg line-through">{formatCurrency(result.msrp)}</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider block">Typical price</span>
+                        <span className="font-bold text-slate-300 text-lg">{tiers.msrp != null ? formatCurrency(tiers.msrp) : 'Price unavailable'}</span>
                       </div>
                     </div>
                     
@@ -1420,7 +1353,7 @@ Summary: ${result.summary}`;
                   {navigator.share && (
                     <button
                       onClick={() => {
-                        const text = `${result.productName} by ${result.brand}\nTarget Fair Price: ${formatCurrency(result.goodPrice)}\nVerdict: ${result.verdict}\nShared from SwiftScan`;
+                        const text = `${result.productName} by ${result.brand}\n${tiers.goodPrice != null ? `Good deal: ${formatCurrency(tiers.goodPrice)}` : 'Price unavailable'}\nVerdict: ${result.verdict}\nShared from SwiftScan`;
                         navigator.share({
                           title: 'Price Analysis',
                           text: text,
