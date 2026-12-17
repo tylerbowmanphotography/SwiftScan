@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
@@ -23,12 +23,15 @@ const PERKS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: strin
 
 export default function ProScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ limit?: string; name?: string }>();
   const { user, usage } = useApp();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { available, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage } = useIap();
   const [plan, setPlan] = useState<'annual' | 'monthly'>('annual');
   const isPro = !!(user?.isPro || usage?.isPro);
+  const atLimit = params.limit === '1' || usage?.remaining === 0;
+  const scannedName = typeof params.name === 'string' ? params.name : '';
   const hasAnnual = !!(monthlyProduct && annualProduct);
   const selected = hasAnnual ? (plan === 'annual' ? annualProduct : monthlyProduct) : product ?? annualProduct;
   const isAnnual = !!selected && selected.id === annualProduct?.id;
@@ -49,9 +52,19 @@ export default function ProScreen() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.ink950 }} contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 30, gap: 18 }}>
+      {!atLimit && scannedName ? (
+        <Card style={{ gap: 4 }}>
+          <Text style={{ color: colors.pink600, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' }}>Just scanned</Text>
+          <Text style={styles.perkTitle}>{scannedName}</Text>
+        </Card>
+      ) : null}
       <View style={styles.hero}>
-        <Text style={styles.heroTitle}>SwiftScan Pro</Text>
-        <Text style={styles.heroBody}>Check every price you want, as often as you want.</Text>
+        <Text style={styles.heroTitle}>{atLimit ? "You've hit today's free scan limit" : 'Unlimited scans with SwiftScan Pro'}</Text>
+        <Text style={styles.heroBody}>
+          {atLimit
+            ? `You get ${usage?.limit ?? 5} free scans a day. They reset tomorrow, or Pro removes the limit.`
+            : 'Check every price you want, as often as you want.'}
+        </Text>
       </View>
 
       {!isPro && isPromoActive() ? (

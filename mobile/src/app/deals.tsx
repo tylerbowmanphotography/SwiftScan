@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -14,7 +14,11 @@ export default function DealsScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [store, setStore] = useState<string>(api.DEAL_STORES[0]);
+  const params = useLocalSearchParams<{ store?: string }>();
+  const requested = typeof params.store === 'string' ? params.store : '';
+  const fromLink = (api.DEAL_STORES as readonly string[]).includes(requested) ? requested : api.DEAL_STORES[0];
+  const [picked, setPicked] = useState<{ forRequest: string; store: string } | null>(null);
+  const store = picked && picked.forRequest === requested ? picked.store : fromLink;
   const [data, setData] = useState<api.CouponSearch | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -34,7 +38,7 @@ export default function DealsScreen() {
     if (s === store) return;
     setLoading(true);
     setData(null);
-    setStore(s);
+    setPicked({ forRequest: requested, store: s });
   };
 
   const open = (url: string) => {
@@ -86,6 +90,9 @@ export default function DealsScreen() {
           </Pressable>
         ))}
         <Text style={styles.fine}>Coupons are found on the web and are not guaranteed. SwiftScan does not pay cash back on these.</Text>
+        <Pressable onPress={() => router.push('/deal')} accessibilityRole="button">
+          <Text style={[styles.muted, { color: colors.pink600, fontWeight: '700' }]}>Is this sale price real? Check it</Text>
+        </Pressable>
       </Card>
     </ScrollView>
   );

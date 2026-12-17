@@ -41,7 +41,9 @@ export function ScanRow({ item, onLongPress }: { item: SavedScanItem; onLongPres
           {r.productName}
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          {[r.brand, timeAgo(item.timestamp)].filter(Boolean).join(' · ')}
+          {[r.brand, timeAgo(item.timestamp), item.targetPrice ? `target $${item.targetPrice}` : '', item.tags?.length ? item.tags.join(', ') : '']
+            .filter(Boolean)
+            .join(' · ')}
         </Text>
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>

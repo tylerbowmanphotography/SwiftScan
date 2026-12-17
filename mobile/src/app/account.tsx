@@ -4,6 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
+import { UsageStats } from '../components/UsageStats';
 import * as api from '../lib/api';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
@@ -97,6 +98,7 @@ export default function AccountScreen() {
               <PrimaryButton title="Go Pro · unlimited scans" onPress={() => router.push('/pro')} icon={<Ionicons name="sparkles" size={18} color="#fff" />} />
             ) : null}
             <Text style={styles.muted}>Your saved scans and price alerts sync with your account on the web.</Text>
+            {user.isAdmin ? <UsageStats /> : null}
             <SecondaryButton title="Sign out" onPress={confirmSignOut} textStyle={{ color: colors.rose }} />
             <Pressable onPress={confirmDelete} disabled={busy} style={{ alignSelf: 'center', paddingVertical: 6 }} hitSlop={8} accessibilityRole="button">
               <Text style={{ color: colors.textFaint, fontSize: 14, textDecorationLine: 'underline' }}>{busy ? 'Deleting…' : 'Delete account'}</Text>

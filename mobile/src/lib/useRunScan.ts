@@ -21,7 +21,16 @@ export function useRunScan() {
     async (
       input: api.ScanInput,
       scanType: ScanType,
-      opts: { thumbnailUrl?: string; replace?: boolean; quietNotFound?: boolean; compareWith?: string; yardSale?: boolean } = {},
+      opts: {
+        thumbnailUrl?: string;
+        replace?: boolean;
+        quietNotFound?: boolean;
+        compareWith?: string;
+        yardSale?: boolean;
+        /** Tag and crossed-out prices from the "is this deal real?" screen. Not a second scan. */
+        saleTag?: string;
+        saleWas?: string;
+      } = {},
     ) => {
       setBusy(true);
       try {
@@ -39,7 +48,14 @@ export function useRunScan() {
           } else if (opts.compareWith) {
             go({ pathname: '/compare', params: { aId: opts.compareWith, bId: item.id } });
           } else {
-            go({ pathname: '/result', params: { id: item.id } });
+            go({
+              pathname: '/result',
+              params: {
+                id: item.id,
+                ...(opts.saleTag ? { tag: opts.saleTag } : {}),
+                ...(opts.saleWas ? { was: opts.saleWas } : {}),
+              },
+            });
           }
         } else if (out.kind === 'notFound') {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
@@ -58,11 +74,7 @@ export function useRunScan() {
           const canSignIn = !!config?.accounts?.enabled && !config?.user;
           const canBuy = Platform.OS === 'ios' && !!config?.iap?.apple?.enabled;
           if (canBuy) {
-            Alert.alert(
-              "You've used today's free scans",
-              `You get ${out.usage?.limit ?? 5} free scans a day. Go Pro for unlimited scans, or come back tomorrow.`,
-              [{ text: 'Not now', style: 'cancel' }, { text: 'See Pro', onPress: () => router.push('/pro') }],
-            );
+            router.push({ pathname: '/pro', params: { limit: '1' } });
           } else {
             Alert.alert(
               "You've used today's free scans",

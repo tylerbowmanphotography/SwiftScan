@@ -13,22 +13,28 @@ import { SaleCheck } from '../components/SaleCheck';
 import { Card, Pill, PrimaryButton, SecondaryButton, SectionTitle } from '../components/ui';
 import { getAffiliateConfig, getAffiliateUrl, hasAffiliateIds } from '../lib/affiliate';
 import * as api from '../lib/api';
+import { publicPriceUrl } from '../lib/pricePage';
 import { enablePushAlerts } from '../lib/push';
-import { useApp } from '../lib/store';
-import { tripItemId } from '../lib/tripCart';
-import { yardSaleItemId } from '../lib/yardSale';
 import { starFills } from '../lib/stars';
+import { useApp } from '../lib/store';
+import { storePageForRetailer } from '../lib/stores';
 import { money, NEUTRAL_RATING, radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
+import { tripItemId } from '../lib/tripCart';
 import type { ProductScanResult } from '../lib/types';
 import { unitPriceLabel } from '../lib/unitPrice';
+import { useRunScan } from '../lib/useRunScan';
+import { yardSaleItemId } from '../lib/yardSale';
 
 export default function ResultScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tag, was } = useLocalSearchParams<{ id: string; tag?: string; was?: string }>();
   const { getItem, updateItem, trip, addToTrip, yard, addYardFromScan, config, user } = useApp();
+  const { run, busy: correcting } = useRunScan();
   const { colors, ratingStyle } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
+  const [fixing, setFixing] = useState(false);
+  const [correctName, setCorrectName] = useState('');
   const item = id ? getItem(id) : undefined;
 
   if (!item) {
@@ -60,11 +66,53 @@ export default function ResultScreen() {
           : 'Identification not verified';
 
   const share = () => {
-    const url = r.shareUrl || api.SITE_URL;
+    const url = publicPriceUrl(r);
     const priceNote = typeof r.goodPrice === 'number' && Number.isFinite(r.goodPrice) ? ` (good price around ${money(r.goodPrice)})` : '';
     const message = `${r.productName}: AI price estimate on SwiftScan${priceNote} ${url}`;
     Share.share({ message, url }).catch(() => {});
   };
+
+  const watchDeal = async () => {
+    const price = typeof r.greatDealPrice === 'number' && r.greatDealPrice > 0 ? r.greatDealPrice : r.goodPrice;
+    if (!(typeof price === 'number' && price > 0)) return;
+    if (!user) {
+      router.push('/account');
+      return;
+    }
+    const res = await api.setPriceAlert(r.productName, r.brand, price);
+    if (res.ok) {
+      enablePushAlerts();
+      Alert.alert('Watching this price', `We'll email you if ${r.productName} looks like it drops to about ${money(price)}.`);
+    } else if (res.signInRequired) router.push('/account');
+    else Alert.alert("Couldn't save alert", res.error);
+  };
+
+  const submitCorrection = () => {
+    const name = correctName.trim();
+    if (!name || correcting) return;
+    run({ textQuery: name, correctionHint: name }, 'search', { thumbnailUrl: item.thumbnailUrl });
+  };
+
+  const saleTag = typeof tag === 'string' ? tag : '';
+  const saleWas = typeof was === 'string' ? was : '';
+  const isPhotoId = ident?.method === 'photo';
+  const confidenceVal =
+    isPhotoId && typeof r.confidence === 'number'
+      ? Math.min(70, Math.round(r.confidence > 1 ? r.confidence : r.confidence * 100))
+      : 0;
+  const dbVerified = !!(ident && ident.verified && ident.method === 'database');
+  const identDetail = dbVerified
+    ? `UPC ${ident?.upc || ''} matched in ${ident?.source}. Name and brand come from that database. Prices below are AI estimates.`
+    : isPhotoId
+      ? 'The AI read this from the photo and may be wrong. Check the name against your product. Prices below are AI estimates.'
+      : ident?.method === 'search' || ident?.method === 'correction'
+        ? 'This is the product you typed. Prices below are AI estimates.'
+        : 'This scan may be inaccurate. Prices below are AI estimates.';
+  const knownPrices = [
+    typeof r.msrp === 'number' && Number.isFinite(r.msrp) && r.msrp > 0 ? { label: 'Typical price', value: r.msrp } : null,
+    typeof r.goodPrice === 'number' && Number.isFinite(r.goodPrice) && r.goodPrice > 0 ? { label: 'Good deal', value: r.goodPrice, big: true } : null,
+    typeof r.greatDealPrice === 'number' && Number.isFinite(r.greatDealPrice) && r.greatDealPrice > 0 ? { label: 'Great deal', value: r.greatDealPrice } : null,
+  ].filter((p): p is { label: string; value: number; big?: boolean } => p != null);
 
   return (
     <>
@@ -96,22 +144,40 @@ export default function ResultScreen() {
             <Text style={styles.name}>{r.productName}</Text>
             <Text style={styles.meta}>{[r.brand, r.category].filter(Boolean).join(' · ')}</Text>
             {r.starRating ? <RatingRow rating={r.starRating} /> : null}
+            {r.starRating && r.reviewSentiment ? (
+              <Text style={styles.meta}>{`${r.reviewSentiment.replace(/_/g, ' ').toLowerCase()} (est.)`}</Text>
+            ) : null}
           </View>
         </View>
-        <View style={styles.identRow}>
-          <Ionicons name={ident?.verified ? 'checkmark-circle' : 'information-circle-outline'} size={16} color={ident?.verified ? colors.emerald : colors.textMuted} />
-          <Text style={styles.identText}>{identText}</Text>
+        <View style={{ gap: 6 }}>
+          <View style={styles.identRow}>
+            <Ionicons name={ident?.verified ? 'checkmark-circle' : 'information-circle-outline'} size={16} color={ident?.verified ? colors.emerald : colors.textMuted} />
+            <Text style={styles.identText}>{identText}</Text>
+          </View>
+          <Text style={[styles.disclaimer, { textAlign: 'left' }]}>{identDetail}</Text>
+          {confidenceVal > 0 ? (
+            <View style={{ gap: 4 }}>
+              <View style={styles.track}>
+                <View style={{ width: `${confidenceVal}%`, height: 8, borderRadius: 4, backgroundColor: colors.amber }} />
+              </View>
+              <Text style={styles.disclaimer}>{`AI estimate: ${confidenceVal}% (capped, not verified)`}</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Verdict + price targets */}
         <LinearGradient colors={rs.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.verdict}>
           <Text style={styles.verdictLabel}>{rs.label}</Text>
           {r.priceAdvice ? <Text style={styles.verdictAdvice}>{r.priceAdvice}</Text> : null}
-          <View style={styles.priceRow}>
-            <PriceStat label="Good price" value={r.goodPrice} big />
-            <PriceStat label="Great deal" value={r.greatDealPrice} />
-            <PriceStat label="MSRP" value={r.msrp} />
-          </View>
+          {knownPrices.length === 0 ? (
+            <Text style={styles.verdictAdvice}>Price unavailable</Text>
+          ) : (
+            <View style={styles.priceRow}>
+              {knownPrices.map((p) => (
+                <PriceStat key={p.label} label={p.label} value={p.value} big={p.big} />
+              ))}
+            </View>
+          )}
         </LinearGradient>
         {unitPrice ? <Text style={styles.unitPrice}>{`Unit price: ${unitPrice}`}</Text> : null}
         {r.pricesAreEstimates !== false ? (
@@ -152,7 +218,13 @@ export default function ResultScreen() {
           </Card>
         ) : null}
 
-        <SaleCheck r={r} />
+        <SaleCheck
+          key={`${item.id}:${saleTag}:${saleWas}`}
+          r={r}
+          initialTag={saleTag}
+          initialWas={saleWas}
+          onWatch={config?.accounts?.enabled && ((r.greatDealPrice ?? 0) > 0 || (r.goodPrice ?? 0) > 0) ? watchDeal : undefined}
+        />
         <BuyTiming r={r} />
         <GiftList r={r} />
         <Purchases r={r} />
@@ -178,8 +250,33 @@ export default function ResultScreen() {
         <ReviewLookup r={r} />
         <LocalStores r={r} />
 
+        {fixing ? (
+          <Card style={{ gap: 10 }}>
+            <SectionTitle>Wrong product?</SectionTitle>
+            <Text style={[styles.body, { color: colors.textMuted }]}>Type the correct name. This runs one new price check, the same as a search.</Text>
+            <TextInput
+              value={correctName}
+              onChangeText={setCorrectName}
+              placeholder="Correct product name"
+              placeholderTextColor={colors.textFaint}
+              style={{ color: colors.text, fontSize: 16, backgroundColor: colors.ink800, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 12 }}
+              returnKeyType="search"
+              onSubmitEditing={submitCorrection}
+            />
+            <PrimaryButton title={correcting ? 'Checking…' : 'Check this name'} onPress={submitCorrection} loading={correcting} disabled={!correctName.trim()} />
+          </Card>
+        ) : (
+          <SecondaryButton
+            title="Wrong product? Fix the name"
+            onPress={() => {
+              setCorrectName(r.productName);
+              setFixing(true);
+            }}
+            icon={<Ionicons name="flag-outline" size={18} color={colors.textMuted} />}
+          />
+        )}
         <SecondaryButton
-          title="Wrong product? Search instead"
+          title="Search instead"
           onPress={() => router.push({ pathname: '/search', params: { q: r.productName } })}
           icon={<Ionicons name="refresh" size={18} color={colors.textMuted} />}
         />
@@ -220,19 +317,29 @@ function PriceComparison({ r }: { r: ProductScanResult }) {
       <SectionTitle>Compare stores</SectionTitle>
       {rows.map((p, i) => {
         const hasPrice = typeof p.price === 'number' && Number.isFinite(p.price);
+        const store = storePageForRetailer(p.retailer);
         return (
-          <Pressable key={i} onPress={() => open(p.url, p.retailer)} style={({ pressed }) => [styles.storeRow, i > 0 && styles.divider, pressed && { opacity: 0.6 }]} accessibilityRole="link">
-            <View style={{ flex: 1, gap: 4 }}>
+          <View key={i} style={[styles.storeRow, i > 0 && styles.divider]}>
+            <Pressable onPress={() => open(p.url, p.retailer)} style={{ flex: 1, gap: 4 }} accessibilityRole="link">
               <Text style={styles.storeName}>{p.retailer}</Text>
               <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                 {Number.isFinite(best) && hasPrice && p.price === best ? <Pill text="Lowest" color={colors.emerald} bg="rgba(16,185,129,0.12)" /> : null}
                 {p.dealTag ? <Pill text={p.dealTag} /> : null}
                 {!p.inStock ? <Pill text="Out of stock" color={colors.textMuted} bg={colors.ink800} /> : null}
               </View>
+            </Pressable>
+            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+              <Text style={styles.storePrice}>{hasPrice ? money(p.price) : 'Price unavailable'}</Text>
+              {store ? (
+                <Pressable onPress={() => router.push({ pathname: '/deals', params: { store: store.name } })} hitSlop={6} accessibilityRole="button">
+                  <Text style={{ color: colors.pink600, fontSize: 12, fontWeight: '700' }}>Check this store</Text>
+                </Pressable>
+              ) : null}
             </View>
-            <Text style={styles.storePrice}>{hasPrice ? money(p.price) : 'Check price'}</Text>
-            <Ionicons name="open-outline" size={18} color={colors.textMuted} />
-          </Pressable>
+            <Pressable onPress={() => open(p.url, p.retailer)} hitSlop={8} accessibilityLabel={`Open ${p.retailer}`}>
+              <Ionicons name="open-outline" size={18} color={colors.textMuted} />
+            </Pressable>
+          </View>
         );
       })}
       {getAffiliateConfig().amazonTag ? (
@@ -288,6 +395,7 @@ function PriceHistory({ r }: { r: ProductScanResult }) {
         </View>
       </View>
       {hasGood ? <Text style={[styles.disclaimer, { textAlign: 'left', marginTop: 10 }]}>The white marker is the good price to aim for.</Text> : null}
+      {r.priceHistory?.points && r.priceHistory.points.length >= 2 ? <PriceSparkline points={r.priceHistory.points} /> : null}
       {r.priceHistory && r.priceHistory.checks >= 2 && r.priceHistory.low && r.priceHistory.high ? (
         <Text style={[styles.disclaimer, { textAlign: 'left', marginTop: 8 }]}>
           SwiftScan has price-checked this {r.priceHistory.checks} times
@@ -448,17 +556,44 @@ function AskQuestion({ r }: { r: ProductScanResult }) {
   );
 }
 
+function PriceSparkline({ points }: { points: { t: number; price: number }[] }) {
+  const { colors } = useTheme();
+  const real = points.filter((p) => typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0);
+  if (real.length < 2) return null;
+  const min = Math.min(...real.map((p) => p.price));
+  const max = Math.max(...real.map((p) => p.price));
+  const span = max - min || 1;
+  return (
+    <View style={{ marginTop: 14, gap: 8 }}>
+      <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>SwiftScan price checks</Text>
+      <Text style={{ color: colors.textMuted, fontSize: 12 }}>Estimates from SwiftScan checks of this product, not store prices.</Text>
+      <View style={{ height: 72, flexDirection: 'row', alignItems: 'flex-end', gap: 4 }}>
+        {real.map((p, i) => (
+          <View
+            key={`${p.t}-${i}`}
+            style={{ flex: 1, height: 8 + ((p.price - min) / span) * 56, backgroundColor: colors.pink600, borderRadius: 4 }}
+            accessibilityLabel={`${money(p.price)} on ${new Date(p.t).toLocaleDateString()}`}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function LocalStores({ r }: { r: ProductScanResult }) {
   const { colors } = useTheme();
-  const openMap = () => {
-    const q = encodeURIComponent(r.productName);
-    Linking.openURL(`https://maps.apple.com/?q=${q}`).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`));
-  };
+  const q = encodeURIComponent(`${r.productName} near me`);
+  const openApple = () => Linking.openURL(`https://maps.apple.com/?q=${q}`);
+  const openGoogle = () => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`);
 
   return (
     <Card style={{ gap: 12 }}>
-      <SectionTitle>Buy it in person</SectionTitle>
-      <SecondaryButton title="Find it nearby" onPress={openMap} icon={<Ionicons name="location-outline" size={18} color={colors.textMuted} />} />
+      <SectionTitle>Find it nearby</SectionTitle>
+      <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20 }}>
+        {`Search maps for ${r.productName} near you. SwiftScan does not invent store addresses.`}
+      </Text>
+      <SecondaryButton title="Search Google Maps" onPress={openGoogle} icon={<Ionicons name="map-outline" size={18} color={colors.textMuted} />} />
+      <SecondaryButton title="Open in Apple Maps" onPress={openApple} icon={<Ionicons name="location-outline" size={18} color={colors.textMuted} />} />
     </Card>
   );
 }
@@ -493,7 +628,6 @@ function ReviewLookup({ r }: { r: ProductScanResult }) {
   const [opened, setOpened] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rating, setRating] = useState<api.ProductRating | null>(null);
-  if (r.starRating) return null;
   const load = async () => {
     setOpened(true);
     if (rating || loading) return;
@@ -504,7 +638,11 @@ function ReviewLookup({ r }: { r: ProductScanResult }) {
   return (
     <Card style={{ gap: 10 }}>
       <SectionTitle>Reviews</SectionTitle>
-      {!opened ? (
+      {r.starRating ? (
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          {`The ${r.starRating.stars.toFixed(1)} average is from ${r.starRating.source}. Full written reviews stay on that page.`}
+        </Text>
+      ) : !opened ? (
         <SecondaryButton title="Check the star rating" onPress={load} icon={<Ionicons name="star-outline" size={18} color={colors.pink400} />} />
       ) : loading ? (
         <ActivityIndicator color={colors.pink400} />
@@ -513,6 +651,21 @@ function ReviewLookup({ r }: { r: ProductScanResult }) {
       ) : (
         <Text style={[styles.body, { color: colors.textMuted }]}>No verified star rating found, so none is shown.</Text>
       )}
+      {(r.topReviews || []).filter((rev) => rev.comment?.trim() && rev.author?.trim()).length ? (
+        <View style={{ gap: 10 }}>
+          {(r.topReviews || []).filter((rev) => rev.comment?.trim() && rev.author?.trim()).map((rev, i) => (
+            <View key={i} style={{ gap: 4 }}>
+              <Text style={styles.storeName}>{`${rev.author} · ${rev.source}`}</Text>
+              <Text style={[styles.body, { color: colors.textMuted }]}>{rev.comment}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Pressable onPress={() => Linking.openURL(`https://www.google.com/search?q=${encodeURIComponent(`${r.productName} reviews`)}`)} accessibilityRole="link">
+          <Text style={{ color: colors.pink600, fontWeight: '700' }}>Search reviews for this product</Text>
+        </Pressable>
+      )}
+      <Text style={[styles.disclaimer, { textAlign: 'left' }]}>SwiftScan does not invent review quotes. Full written reviews stay on the retailer page.</Text>
     </Card>
   );
 }
