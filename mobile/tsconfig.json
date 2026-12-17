@@ -10,6 +10,7 @@
     "jest.config.js",
     "android",
     "ios",
-    "src/lib/widgetSnapshot.test.ts"
+    "src/lib/widgetSnapshot.test.ts",
+    "src/lib/pricePage.test.ts"
   ]
 }

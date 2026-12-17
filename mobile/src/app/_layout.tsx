@@ -32,6 +32,7 @@ function RootStack() {
         <Stack.Screen name="trip" options={{ title: 'Cart Check' }} />
         <Stack.Screen name="yard" options={{ title: 'Yard sale' }} />
         <Stack.Screen name="shelf" options={{ title: 'Shelf & receipt check' }} />
+        <Stack.Screen name="deal" options={{ title: 'Is this deal real?' }} />
         <Stack.Screen name="pro" options={{ title: 'SwiftScan Pro', presentation: 'modal' }} />
       </Stack>
       <SiriBridge />

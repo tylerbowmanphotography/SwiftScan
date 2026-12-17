@@ -20,6 +20,15 @@ export interface Usage {
 export interface AccountUser {
   email: string;
   isPro: boolean;
+  /** Owner account: can see usage stats. */
+  isAdmin?: boolean;
+}
+
+export interface DayStats {
+  day: string;
+  web: { visitors: number; scanners: number; scans: number };
+  ios: { visitors: number; scanners: number; scans: number };
+  purchases: { apple: number; stripe: number };
 }
 
 export interface AppConfig {
@@ -302,6 +311,11 @@ export async function registerPushToken(token: string): Promise<boolean> {
 
 export async function removePriceAlert(productName: string) {
   await post('/api/alerts/remove', { productName });
+}
+
+export async function fetchUsageStats(days = 30): Promise<DayStats[] | null> {
+  const r = await request(`/api/admin/stats?days=${days}`);
+  return r.ok && Array.isArray(r.data?.days) ? (r.data.days as DayStats[]) : null;
 }
 
 export async function deleteAccount() {

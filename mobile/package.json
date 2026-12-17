@@ -46,7 +46,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "tsx --test src/lib/widgetSnapshot.test.ts"
+    "test": "tsx --test src/lib/widgetSnapshot.test.ts src/lib/pricePage.test.ts"
   },
   "private": true
 }

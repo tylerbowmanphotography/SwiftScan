@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
 import { checkSale, type SaleVerdict } from '../lib/saleCheck';
@@ -10,6 +10,7 @@ import { parseEntries, recordEntry, summarize, type SaleEntry } from '../lib/sav
 import { radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
 import type { ProductScanResult } from '../lib/types';
+import { publicPriceUrl } from '../lib/pricePage';
 import { Card, SecondaryButton, SectionTitle } from './ui';
 
 const STORE_KEY = 'ss_sale_checks';
@@ -31,11 +32,22 @@ function toneMap(colors: ColorPalette): Record<SaleVerdict, { color: string; tin
 }
 
 /** "Is this sale real?": type the tag price (and the crossed-out price) to compare with SwiftScan's estimate. */
-export function SaleCheck({ r }: { r: ProductScanResult }) {
+export function SaleCheck({
+  r,
+  initialTag = '',
+  initialWas = '',
+  onWatch,
+}: {
+  r: ProductScanResult;
+  initialTag?: string;
+  initialWas?: string;
+  /** One-tap email alert at the great-deal price. No extra price check. */
+  onWatch?: () => void;
+}) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [tag, setTag] = useState('');
-  const [was, setWas] = useState('');
+  const [tag, setTag] = useState(initialTag);
+  const [was, setWas] = useState(initialWas);
   const [readingTag, setReadingTag] = useState(false);
   const [tagNotice, setTagNotice] = useState<string | null>(null);
   const outcome = useMemo(
@@ -132,7 +144,18 @@ export function SaleCheck({ r }: { r: ProductScanResult }) {
           </View>
           <Text style={styles.detail}>{outcome.detail}</Text>
           <Text style={styles.hint}>{"Based on SwiftScan's price estimates, which can be off. Not a claim about the store."}</Text>
+          <SecondaryButton
+            title="Share this check"
+            onPress={() => {
+              const text = `I checked ${r.productName} with SwiftScan: "${outcome.headline}" at ${fmt(tagValue)}. ${outcome.detail}`;
+              Share.share({ message: `${text} ${publicPriceUrl(r)}` }).catch(() => {});
+            }}
+            icon={<Ionicons name="share-outline" size={16} color={colors.textMuted} />}
+          />
         </View>
+      ) : null}
+      {onWatch ? (
+        <SecondaryButton title="Watch this price" onPress={onWatch} icon={<Ionicons name="notifications-outline" size={18} color={colors.textMuted} />} />
       ) : null}
       {tally.items > 0 ? (
         <Text style={styles.hint}>

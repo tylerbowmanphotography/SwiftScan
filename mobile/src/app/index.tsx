@@ -1,10 +1,12 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScanRow } from '../components/ScanRow';
+import { cyberMondayLabel, isBlackFridayWeek } from '../lib/blackFriday';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
 import { summarizeYardSale } from '../lib/yardSale';
@@ -27,6 +29,20 @@ export default function Home() {
   const { run, busy } = useRunScan();
   const iap = useIap();
   const recent = history.slice(0, 5);
+  const [bfHidden, setBfHidden] = useState(true);
+  const [hiddenHits, setHiddenHits] = useState<string[]>([]);
+  const bfYear = String(new Date().getFullYear());
+  useEffect(() => {
+    AsyncStorage.getItem('ss_bf_banner_dismissed').then((v) => setBfHidden(v === bfYear)).catch(() => setBfHidden(false));
+  }, [bfYear]);
+  const showBf = isBlackFridayWeek() && !bfHidden;
+  const priceHit = history.find(
+    (item) =>
+      !hiddenHits.includes(item.id) &&
+      typeof item.targetPrice === 'number' &&
+      typeof item.scanResult.goodPrice === 'number' &&
+      item.scanResult.goodPrice <= item.targetPrice,
+  );
   const yardSummary = summarizeYardSale(yard);
 
   const usageText = usage
@@ -61,12 +77,57 @@ export default function Home() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: insets.bottom + 110, gap: 16 }}>
+        {showBf ? (
+          <View style={styles.bfBanner}>
+            <Pressable
+              onPress={() => {
+                setBfHidden(true);
+                AsyncStorage.setItem('ss_bf_banner_dismissed', bfYear).catch(() => {});
+              }}
+              hitSlop={8}
+              accessibilityLabel="Dismiss"
+              style={{ position: 'absolute', right: 10, top: 10 }}
+            >
+              <Ionicons name="close" size={18} color={colors.textMuted} />
+            </Pressable>
+            <Text style={styles.tripTitle}>Black Friday? Check the deal before you buy.</Text>
+            <Text style={styles.tripSub}>
+              {`Scan an item or search its name, then type the tag price. SwiftScan compares the sale, and the crossed-out "was" price, with its own estimate. Watch a price to get an email if it drops by Cyber Monday (${cyberMondayLabel()}).`}
+            </Text>
+            <Pressable onPress={() => router.push('/deal')} accessibilityRole="button">
+              <Text style={styles.goPro}>Is this deal real?</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {priceHit ? (
+          <View style={styles.bfBanner}>
+            <Pressable onPress={() => router.push({ pathname: '/result', params: { id: priceHit.id } })} accessibilityRole="button">
+              <Text style={styles.tripTitle}>{`${priceHit.scanResult.productName} is at your target`}</Text>
+              <Text style={styles.tripSub}>
+                {`The estimated good price is $${priceHit.scanResult.goodPrice}, at or below your $${priceHit.targetPrice} target. Estimates, not live store prices.`}
+              </Text>
+            </Pressable>
+            <Pressable onPress={() => setHiddenHits((ids) => [...ids, priceHit.id])} hitSlop={8}>
+              <Text style={styles.goPro}>Dismiss</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {usageText ? (
           <View style={styles.usagePill}>
             <View style={[styles.dot, usage?.isPro ? { backgroundColor: colors.pink600 } : null]} />
             <Text style={styles.usageText}>{usageText}</Text>
             {iap.available && !usage?.isPro ? (
-              <Pressable onPress={() => router.push('/pro')} hitSlop={10} accessibilityRole="button" style={{ marginLeft: 'auto' }}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/pro',
+                    params: usage?.remaining === 0 ? { limit: '1' } : recent[0] ? { name: recent[0].scanResult.productName } : {},
+                  })
+                }
+                hitSlop={10}
+                accessibilityRole="button"
+                style={{ marginLeft: 'auto' }}
+              >
                 <Text style={styles.goPro}>Go Pro</Text>
               </Pressable>
             ) : null}
@@ -112,6 +173,14 @@ export default function Home() {
           >
             <Ionicons name="pricetags-outline" size={18} color={colors.pink600} />
             <Text style={styles.secondaryText}>Yard sale list</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/deal')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
+          >
+            <Ionicons name="pricetag-outline" size={18} color={colors.pink600} />
+            <Text style={styles.secondaryText}>Is this sale real?</Text>
           </Pressable>
         </View>
 
@@ -342,6 +411,14 @@ function makeStyles(colors: ColorPalette, isDark: boolean) {
     gap: 7,
   },
   secondaryText: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  bfBanner: {
+    backgroundColor: isDark ? 'rgba(190,24,93,0.16)' : 'rgba(190,24,93,0.08)',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(244,114,182,0.35)' : 'rgba(190,24,93,0.25)',
+    padding: 14,
+    gap: 6,
+  },
   tripBanner: {
     flexDirection: 'row',
     alignItems: 'center',
