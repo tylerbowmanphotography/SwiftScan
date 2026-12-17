@@ -127,6 +127,8 @@ test("price page meta, estimate label, store link, and JSON-LD omit fake offers 
   assert.ok(fresh.includes('href="https://apps.apple.com/app/id6823987573"') && fresh.includes("Get the iPhone app"));
   assert.ok(fresh.includes("tag=auburnfamilyn-20"));
   assert.ok(!fresh.includes("tag=fake-20"));
+  assert.match(fresh, /<script type="text\/javascript" src="https:\/\/s\.skimresources\.com\/js\/314907X1803746\.skimlinks\.js"><\/script>\n<\/body>/);
+  assert.ok(fresh.includes('skimlinks_exclude: ["amazon.com", "amzn.to"]'));
   assert.ok(fresh.includes('href="/deals/amazon">check this store</a>'));
   assert.ok(fresh.includes('href="/deals/walmart">check this store</a>'));
   assert.match(fresh, /name="robots" content="index,follow"/);
@@ -333,6 +335,9 @@ test("publishing dedupes slugs, keeps checked dates on cache hits, and the publi
     assert.ok(withSkim.includes("https://www.amazon.com/s?k=Sony&amp;tag=auburnfamilyn-20"));
     assert.ok(withSkim.includes("https://go.skimresources.com/?id=99999X11111&amp;url=https%3A%2F%2Fwww.walmart.com%2Fsearch%3Fq%3DSony"));
     assert.ok(!withSkim.includes("go.skimresources.com/?id=99999X11111&amp;url=https%3A%2F%2Fwww.amazon.com"));
+    assert.match(withSkim, /314907X1803746\.skimlinks\.js"><\/script>\n<\/body>/);
+    assert.ok(hubHtml.includes("314907X1803746.skimlinks.js"));
+    assert.match(hubHtml, /314907X1803746\.skimlinks\.js"><\/script>\n<\/body>/);
   } finally {
     setStoreForTests(undefined);
     await new Promise((resolve) => server.close(() => resolve(undefined)));

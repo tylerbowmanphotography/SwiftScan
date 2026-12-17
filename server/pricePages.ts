@@ -11,6 +11,7 @@ import { escapeHtml, hashShort } from "./util";
 import { getAffiliateConfig } from "./monetization";
 import { renderPriceOgPng } from "./ogCard";
 import { PRICE_SITE, pricePageUrl, productSlug, slugifyName } from "../src/utils/pricePage";
+import { SKIMLINKS_SNIPPET } from "../scripts/skimlinksSnippet.js";
 
 export const PRICE_PAGE_TTL_SEC = 400 * 86400;
 /** Same window as the scan cache: older estimates stay visible, with a refresh that runs a normal scan. */
@@ -559,6 +560,7 @@ ${rows}
 <p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>
 ${opts.amazonTag ? `<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>` : ""}
 </main>
+${SKIMLINKS_SNIPPET}
 </body></html>
 `;
 }
@@ -624,6 +626,7 @@ small,p.note{color:var(--muted);font-size:14px}
 ${pages.length ? `<ul>\n${rows}\n</ul>` : `<p class="note">No public price checks stored yet. Scan an item to publish the first page.</p>`}
 <p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>
 </main>
+${SKIMLINKS_SNIPPET}
 </body></html>
 `;
 }
