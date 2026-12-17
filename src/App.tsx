@@ -21,6 +21,7 @@ import { CameraScannerModal, type LookupPreview } from './components/CameraScann
 import { ProductResultView } from './components/ProductResultView';
 import { ScanHistoryDrawer } from './components/ScanHistoryDrawer';
 import { TripDrawer } from './components/TripDrawer';
+import { YardSaleDrawer } from './components/YardSaleDrawer';
 import { ManualSearchModal } from './components/ManualSearchModal';
 import { UpgradeModal } from './components/UpgradeModal';
 import { Footer } from './components/Footer';
@@ -41,6 +42,18 @@ import {
   upsertTripItem,
   type TripItem,
 } from './utils/tripCart';
+import {
+  addYardSaleItem,
+  parseYardSaleItems,
+  removeYardSaleItem,
+  updateYardAsking,
+  updateYardQuantity,
+  yardSaleItemFromScan,
+  yardSaleItemId,
+  yardSaleScanGate,
+  YARD_SALE_STORAGE_KEY,
+  type YardSaleItem,
+} from './utils/yardSale';
 import {
   validateAndOptimizeImage,
   validateSearchQuery,
@@ -224,6 +237,65 @@ export default function App() {
     }
   }, [tripItems]);
 
+  const [yardItems, setYardItems] = useState<YardSaleItem[]>(() => {
+    try {
+      return parseYardSaleItems(localStorage.getItem(YARD_SALE_STORAGE_KEY));
+    } catch {
+      return [];
+    }
+  });
+  const [isYardOpen, setIsYardOpen] = useState(false);
+  const [yardBatch, setYardBatch] = useState(false);
+  const yardBatchRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(YARD_SALE_STORAGE_KEY, JSON.stringify(yardItems));
+    } catch {
+      /* ignore storage failure */
+    }
+  }, [yardItems]);
+
+  const setYardBatchMode = (on: boolean) => {
+    yardBatchRef.current = on;
+    setYardBatch(on);
+  };
+
+  const finishYardSaleScan = (result: ProductScanResult) => {
+    if (!yardBatchRef.current) return;
+    setYardBatchMode(false);
+    const item = yardSaleItemFromScan(result);
+    if (!item) return;
+    setYardItems((prev) => addYardSaleItem(prev, item));
+    setIsYardOpen(true);
+  };
+
+  const cancelYardBatch = () => setYardBatchMode(false);
+
+  const accountIsPro = !!(usage?.isPro || user?.isPro);
+
+  const openYardUpgrade = () => {
+    setLimitModal(
+      usage && !accountIsPro && usage.exhausted
+        ? {
+            message:
+              "You've used your free scans for today. Each yard sale scan counts as one scan. Upgrade to SwiftScan Pro for unlimited scans, or come back tomorrow.",
+          }
+        : {},
+    );
+  };
+
+  const beginYardScan = (kind: 'camera' | 'search') => {
+    if (yardSaleScanGate(usage ? { isPro: accountIsPro, exhausted: usage.exhausted } : null) === 'upgrade') {
+      openYardUpgrade();
+      return;
+    }
+    setYardBatchMode(true);
+    setIsYardOpen(false);
+    if (kind === 'camera') setIsScannerOpen(true);
+    else setIsSearchOpen(true);
+  };
+
   // Account sync: when signed in, saved items follow the account across devices.
   useEffect(() => {
     if (!user) {
@@ -341,11 +413,13 @@ export default function App() {
       setCurrentScanResult(data.data);
       setUnidentified(null);
       addToHistory(data.data, 'camera', optimized.base64Data);
+      finishYardSaleScan(data.data);
       setIsScannerOpen(false);
     } catch (err: any) {
       console.error('Scan error:', err);
       const detailedMessage = err?.message || 'An unexpected error occurred while analyzing the product photo.';
       setErrorMessage(detailedMessage);
+      cancelYardBatch();
       setIsScannerOpen(false);
     } finally {
       setIsLoading(false);
@@ -396,11 +470,13 @@ export default function App() {
       setCurrentScanResult(data.data);
       setUnidentified(null);
       addToHistory(data.data, 'search');
+      finishYardSaleScan(data.data);
       setIsSearchOpen(false);
       setIsScannerOpen(false);
     } catch (err: any) {
       console.error('Search error:', err);
       setErrorMessage(err?.message || 'Search query could not be completed.');
+      cancelYardBatch();
       setIsSearchOpen(false);
       setIsScannerOpen(false);
     } finally {
@@ -483,10 +559,12 @@ export default function App() {
       setCurrentScanResult(data.data);
       setUnidentified(null);
       addToHistory(data.data, 'barcode');
+      finishYardSaleScan(data.data);
       setIsScannerOpen(false);
     } catch (err: any) {
       console.error('Barcode scan error:', err);
       setErrorMessage(err?.message || `Barcode ${barcode} lookup failed.`);
+      cancelYardBatch();
       setIsScannerOpen(false);
     } finally {
       active = false;
@@ -691,6 +769,8 @@ export default function App() {
         onOpenHistory={() => setIsHistoryOpen(true)}
         onOpenTrip={() => setIsTripOpen(true)}
         tripCount={tripItems.length}
+        onOpenYard={() => setIsYardOpen(true)}
+        yardCount={yardItems.reduce((sum, item) => sum + item.quantity, 0)}
         onOpenSearch={() => setIsSearchOpen(true)}
         savedCount={savedItems.length}
         isDarkMode={isDarkMode}
@@ -790,7 +870,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setUnidentified(null)}
+                onClick={() => {
+                  setUnidentified(null);
+                  cancelYardBatch();
+                }}
                 className="px-4 min-h-11 rounded-xl text-slate-600 dark:text-slate-300 text-sm font-bold underline"
               >
                 Dismiss
@@ -820,7 +903,9 @@ export default function App() {
                 {lookupPreview ? lookupPreview.name : 'Analyzing product and market pricing\u2026'}
               </h3>
               <p className="text-sm font-medium text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-                {lookupPreview
+                {yardBatch
+                  ? 'This price check will be added to your yard sale list. It counts as one scan.'
+                  : lookupPreview
                   ? 'Finding the price\u2026 Estimates are not live store prices.'
                   : 'Looking up the product and estimating prices. Estimates are not live store prices.'}
               </p>
@@ -847,6 +932,15 @@ export default function App() {
               setTripItems((prev) => upsertTripItem(prev, tripItemFromScan(currentScanResult)));
               setIsTripOpen(true);
             }}
+            inYardSale={yardItems.some((item) => item.id === yardSaleItemId(currentScanResult.productName))}
+            onAddToYardSale={() => {
+              const id = yardSaleItemId(currentScanResult.productName);
+              if (!yardItems.some((item) => item.id === id)) {
+                const item = yardSaleItemFromScan(currentScanResult);
+                if (item) setYardItems((prev) => addYardSaleItem(prev, item));
+              }
+              setIsYardOpen(true);
+            }}
           />
         ) : !isLoading ? (
           /* Landing: hero, how it works, samples, features, Pro */
@@ -866,7 +960,11 @@ export default function App() {
                 }}
               />
             ) : (
-              <Hero onOpenScanner={() => setIsScannerOpen(true)} onOpenSearch={() => setIsSearchOpen(true)} />
+              <Hero
+                onOpenScanner={() => setIsScannerOpen(true)}
+                onOpenSearch={() => setIsSearchOpen(true)}
+                onOpenYardSale={() => setIsYardOpen(true)}
+              />
             )}
 
             {!isDealsPage && <HowItWorks />}
@@ -993,7 +1091,12 @@ export default function App() {
               </div>
             </section>}
 
-            {!isDealsPage && <Features alertsAvailable={!!appConfig?.accounts?.enabled} />}
+            {!isDealsPage && (
+              <Features
+                alertsAvailable={!!appConfig?.accounts?.enabled}
+                onOpenYardSale={() => setIsYardOpen(true)}
+              />
+            )}
 
             {!isDealsPage && (
             <ProSection
@@ -1047,19 +1150,27 @@ export default function App() {
       {/* Camera Scanner Modal */}
       <CameraScannerModal
         isOpen={isScannerOpen}
-        onClose={() => setIsScannerOpen(false)}
+        onClose={() => {
+          cancelYardBatch();
+          setIsScannerOpen(false);
+        }}
         onCaptureImage={handleScanImage}
         onScanBarcode={handleScanBarcode}
         isLoading={isLoading}
         lookupPreview={lookupPreview}
+        batchNote={yardBatch ? 'Adding this item to your yard sale list. Same price check as a normal scan.' : null}
       />
 
       {/* Manual Search Modal */}
       <ManualSearchModal
         isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
+        onClose={() => {
+          cancelYardBatch();
+          setIsSearchOpen(false);
+        }}
         onSearch={handleSearchText}
         isLoading={isLoading}
+        batchNote={yardBatch ? 'This search is added to your yard sale list and counts as one scan.' : null}
       />
 
       {/* Past Scan History Drawer */}
@@ -1094,6 +1205,21 @@ export default function App() {
         onRemoveItem={(id) => setTripItems((prev) => removeTripItem(prev, id))}
         onClear={() => setTripItems([])}
         onScanMore={() => setIsScannerOpen(true)}
+      />
+
+      <YardSaleDrawer
+        isOpen={isYardOpen}
+        onClose={() => setIsYardOpen(false)}
+        items={yardItems}
+        isPro={accountIsPro}
+        scansLeft={accountIsPro ? null : usage?.remaining ?? null}
+        onUpdateQuantity={(id, quantity) => setYardItems((prev) => updateYardQuantity(prev, id, quantity))}
+        onUpdateAsking={(id, price) => setYardItems((prev) => updateYardAsking(prev, id, price))}
+        onRemoveItem={(id) => setYardItems((prev) => removeYardSaleItem(prev, id))}
+        onClear={() => setYardItems([])}
+        onScanNext={() => beginYardScan('camera')}
+        onSearch={() => beginYardScan('search')}
+        onGoPro={appConfig?.paid.enabled ? openYardUpgrade : undefined}
       />
     </div>
   );

@@ -22,6 +22,7 @@ import { formatProPrice, type ProPrice } from '../utils/proOffer';
 interface HeroProps {
   onOpenScanner: () => void;
   onOpenSearch: () => void;
+  onOpenYardSale?: () => void;
 }
 
 const EXAMPLE_STORES = [
@@ -30,7 +31,7 @@ const EXAMPLE_STORES = [
   { name: 'Amazon', price: '$29.95', note: '' },
 ];
 
-export function Hero({ onOpenScanner, onOpenSearch }: HeroProps) {
+export function Hero({ onOpenScanner, onOpenSearch, onOpenYardSale }: HeroProps) {
   return (
     <section
       aria-labelledby="hero-title"
@@ -54,7 +55,7 @@ export function Hero({ onOpenScanner, onOpenSearch }: HeroProps) {
             Point your camera at a barcode, tag or product. SwiftScan estimates the fair price range, gives a plain verdict, and shows store links so you don&rsquo;t overpay.
           </p>
 
-          <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <button
               type="button"
               onClick={onOpenScanner}
@@ -71,6 +72,16 @@ export function Hero({ onOpenScanner, onOpenSearch }: HeroProps) {
               <Search size={18} className="text-pink-600 dark:text-pink-400" aria-hidden />
               <span>Search by name</span>
             </button>
+            {onOpenYardSale && (
+              <button
+                type="button"
+                onClick={onOpenYardSale}
+                className="ss-btn-secondary min-h-[3.5rem] px-6 text-base"
+              >
+                <Tags size={18} className="text-pink-600 dark:text-pink-400" aria-hidden />
+                <span>Yard sale list</span>
+              </button>
+            )}
           </div>
 
           <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-stone-600 dark:text-slate-300">
@@ -193,7 +204,7 @@ export function HowItWorks() {
 /* Features                                                            */
 /* ------------------------------------------------------------------ */
 
-export function Features({ alertsAvailable }: { alertsAvailable: boolean }) {
+export function Features({ alertsAvailable, onOpenYardSale }: { alertsAvailable: boolean; onOpenYardSale?: () => void }) {
   const items = [
     {
       icon: Gauge,
@@ -209,6 +220,12 @@ export function Features({ alertsAvailable }: { alertsAvailable: boolean }) {
       icon: Store,
       title: 'Store comparison',
       body: 'Estimated prices and direct links for Amazon, Walmart, Target, Best Buy, eBay, and more.',
+    },
+    {
+      icon: Tags,
+      title: 'Yard sale list',
+      body: 'Scan many items into one list. Fair prices and the running total come from each price check. Unknown prices stay unknown.',
+      onOpen: onOpenYardSale,
     },
     ...(alertsAvailable
       ? [
@@ -229,15 +246,29 @@ export function Features({ alertsAvailable }: { alertsAvailable: boolean }) {
         </h2>
       </div>
       <div className={`grid gap-4 sm:grid-cols-2 ${items.length > 3 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
-        {items.map((f) => (
-          <div key={f.title} className="ss-card ss-card-hover space-y-3 rounded-2xl p-6">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-[#f7f6f3] text-pink-600 dark:border-white/10 dark:bg-ink-950 dark:text-pink-400">
-              <f.icon size={20} aria-hidden />
-            </span>
-            <h3 className="text-base font-extrabold text-[#141413] dark:text-white">{f.title}</h3>
-            <p className="text-sm leading-relaxed text-stone-600 dark:text-slate-300">{f.body}</p>
-          </div>
-        ))}
+        {items.map((f) => {
+          const body = (
+            <>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-[#f7f6f3] text-pink-600 dark:border-white/10 dark:bg-ink-950 dark:text-pink-400">
+                <f.icon size={20} aria-hidden />
+              </span>
+              <h3 className="text-base font-extrabold text-[#141413] dark:text-white">{f.title}</h3>
+              <p className="text-sm leading-relaxed text-stone-600 dark:text-slate-300">{f.body}</p>
+            </>
+          );
+          if ('onOpen' in f && f.onOpen) {
+            return (
+              <button key={f.title} type="button" onClick={f.onOpen} className="ss-card ss-card-hover space-y-3 rounded-2xl p-6 text-left">
+                {body}
+              </button>
+            );
+          }
+          return (
+            <div key={f.title} className="ss-card ss-card-hover space-y-3 rounded-2xl p-6">
+              {body}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -292,6 +323,7 @@ export function ProSection({ paidEnabled, isPro, onSignInRequired, price }: ProP
           <ul className="space-y-2.5 text-sm font-semibold text-stone-100">
             {[
               'Unlimited barcode, photo and name scans',
+              'Yard sale lists with fair prices and a running total',
               'Works on every device you sign in on',
               'Up to 25 active price-drop alerts',
             ].map((t) => (
