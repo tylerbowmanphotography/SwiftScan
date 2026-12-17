@@ -18,6 +18,10 @@ interface Props {
   price?: ProPrice | null;
   /** Optional annual Stripe price from /api/config. */
   annualPrice?: ProPrice | null;
+  /** Optional 48-hour pass price from /api/config. */
+  weekendPass?: ProPrice | null;
+  /** Which Stripe plans are configured. Omitted plans fall back to whichever prices loaded. */
+  plans?: { monthly?: boolean; annual?: boolean; weekend?: boolean } | null;
   /** The item the user just scanned, shown with the unlimited-scans offer. */
   scanned?: ScannedItem | null;
   onClose: () => void;
@@ -25,20 +29,32 @@ interface Props {
   onSignInRequired?: () => void;
 }
 
-export function UpgradeModal({ open, message, remaining, paidEnabled, price, annualPrice, scanned, onClose, onSignInRequired }: Props) {
+type CheckoutPlan = 'monthly' | 'annual' | 'weekend';
+
+export function UpgradeModal({ open, message, remaining, paidEnabled, price, annualPrice, weekendPass, plans, scanned, onClose, onSignInRequired }: Props) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [plan, setPlan] = useState<'monthly' | 'annual'>('monthly');
+  const [plan, setPlan] = useState<CheckoutPlan>('monthly');
   if (!open) return null;
 
   const atLimit = remaining === 0;
   const headline = upgradeHeadline(remaining);
   const monthlyLabel = formatProPrice(price)?.label ?? null;
   const annualFormatted = formatProPrice(annualPrice);
+  const weekendFormatted = formatProPrice(weekendPass);
   const savingsPct = annualSavingsPct(price, annualPrice);
-  const hasAnnual = !!annualFormatted;
-  const activePlan = hasAnnual ? plan : 'monthly';
-  const activeLabel = activePlan === 'annual' ? (annualFormatted?.label ?? null) : monthlyLabel;
+  const showMonthly = plans ? !!plans.monthly : true;
+  const showAnnual = plans ? !!plans.annual : !!annualFormatted;
+  const showWeekend = plans ? !!plans.weekend : !!weekendFormatted;
+  const choices: CheckoutPlan[] = [
+    ...(showMonthly ? (['monthly'] as const) : []),
+    ...(showAnnual ? (['annual'] as const) : []),
+    ...(showWeekend ? (['weekend'] as const) : []),
+  ];
+  const activePlan: CheckoutPlan = choices.includes(plan) ? plan : choices[0] || 'monthly';
+  const activeLabel =
+    activePlan === 'annual' ? (annualFormatted?.label ?? null) : activePlan === 'weekend' ? (weekendFormatted?.label ?? null) : monthlyLabel;
+  const showPicker = choices.length > 1;
 
   // Pro isn't sold: just explain the daily limit.
   if (!paidEnabled) {
@@ -64,7 +80,7 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, ann
   const upgrade = async () => {
     setBusy(true);
     setNote(null);
-    const r = await startCheckout(hasAnnual ? activePlan : undefined);
+    const r = await startCheckout(showPicker || activePlan !== 'monthly' ? activePlan : undefined);
     setBusy(false);
     if (r.url) {
       window.location.href = r.url;
@@ -105,42 +121,41 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, ann
           </p>
           <ul className="text-sm text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-5">
             <li>Unlimited scans and product searches, no daily limit</li>
-            <li>Yard sale lists for pricing a table of items</li>
+            <li>Yard sale lists, flip calculator, and haul CSV export</li>
             <li>Works on every device you sign in on, plus more email price alerts</li>
           </ul>
-          {hasAnnual && (
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Billing interval">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={activePlan === 'monthly'}
-                onClick={() => setPlan('monthly')}
-                className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
-                  activePlan === 'monthly'
-                    ? 'border-pink-500 bg-pink-50 text-pink-800 dark:bg-pink-500/15 dark:text-pink-200'
-                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <span className="block">Monthly</span>
-                {monthlyLabel && <span className="text-[11px] opacity-80">{monthlyLabel}</span>}
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={activePlan === 'annual'}
-                onClick={() => setPlan('annual')}
-                className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
-                  activePlan === 'annual'
-                    ? 'border-pink-500 bg-pink-50 text-pink-800 dark:bg-pink-500/15 dark:text-pink-200'
-                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <span className="block">
-                  Annual{savingsPct != null ? ` · save ${savingsPct}%` : ''}
-                </span>
-                {annualFormatted && <span className="text-[11px] opacity-80">{annualFormatted.label}</span>}
-              </button>
+          {showPicker && (
+            <div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Pro plan">
+              {showMonthly && (
+                <PlanChoice
+                  selected={activePlan === 'monthly'}
+                  title="Monthly"
+                  detail={monthlyLabel}
+                  onClick={() => setPlan('monthly')}
+                />
+              )}
+              {showAnnual && (
+                <PlanChoice
+                  selected={activePlan === 'annual'}
+                  title={savingsPct != null ? `Annual · save ${savingsPct}%` : 'Annual'}
+                  detail={annualFormatted?.label}
+                  onClick={() => setPlan('annual')}
+                />
+              )}
+              {showWeekend && (
+                <PlanChoice
+                  selected={activePlan === 'weekend'}
+                  title="48-hour weekend pass"
+                  detail={weekendFormatted ? `${weekendFormatted.label} once` : 'One-time payment'}
+                  onClick={() => setPlan('weekend')}
+                />
+              )}
             </div>
+          )}
+          {activePlan === 'weekend' && (
+            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              One payment. Pro for 48 hours, then it ends. It does not renew.
+            </p>
           )}
           <button
             type="button"
@@ -149,7 +164,15 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, ann
             className="ss-btn-primary w-full min-h-[3.25rem] text-base"
           >
             {busy && <Loader2 size={16} className="animate-spin" />}
-            <span>{activeLabel ? `Upgrade to Pro · ${activeLabel}` : 'Upgrade to Pro'}</span>
+            <span>
+              {activePlan === 'weekend'
+                ? weekendFormatted
+                  ? `Get the 48-hour pass · ${weekendFormatted.label}`
+                  : 'Get the 48-hour pass'
+                : activeLabel
+                  ? `Upgrade to Pro · ${activeLabel}`
+                  : 'Upgrade to Pro'}
+            </span>
           </button>
           {note && <p className="text-xs text-rose-500 font-semibold text-center">{note}</p>}
           <button type="button" onClick={onClose} className="w-full text-xs font-bold text-slate-600 dark:text-slate-400 underline">
@@ -159,4 +182,23 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, ann
       </div>
     </div>
   );
-};
+}
+
+function PlanChoice({ selected, title, detail, onClick }: { selected: boolean; title: string; detail?: string | null; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onClick}
+      className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+        selected
+          ? 'border-pink-500 bg-pink-50 text-pink-800 dark:bg-pink-500/15 dark:text-pink-200'
+          : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300'
+      }`}
+    >
+      <span className="block">{title}</span>
+      {detail ? <span className="text-[11px] opacity-80">{detail}</span> : null}
+    </button>
+  );
+}

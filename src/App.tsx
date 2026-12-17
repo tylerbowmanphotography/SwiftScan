@@ -47,6 +47,7 @@ import {
   parseYardSaleItems,
   removeYardSaleItem,
   updateYardAsking,
+  updateYardFlip,
   updateYardQuantity,
   yardSaleItemFromScan,
   yardSaleItemId,
@@ -1133,6 +1134,8 @@ export default function App() {
         paidEnabled={!!appConfig?.paid.enabled}
         price={appConfig?.paid.price}
         annualPrice={appConfig?.paid.annualPrice}
+        weekendPass={appConfig?.paid.weekendPass}
+        plans={appConfig?.paid.plans}
         scanned={currentScanResult ? { name: currentScanResult.productName, imageUrl: lastCapturedImage || currentScanResult.identification?.imageUrl } : savedItems[0] ? { name: savedItems[0].scanResult.productName, imageUrl: savedItems[0].thumbnailUrl } : null}
         onClose={() => { setLimitModal(null); setErrorMessage(null); }}
         onSignInRequired={() => setAccountModal({ reason: 'Sign in with your email first so Pro follows you to any device.' })}
@@ -1215,6 +1218,7 @@ export default function App() {
         scansLeft={accountIsPro ? null : usage?.remaining ?? null}
         onUpdateQuantity={(id, quantity) => setYardItems((prev) => updateYardQuantity(prev, id, quantity))}
         onUpdateAsking={(id, price) => setYardItems((prev) => updateYardAsking(prev, id, price))}
+        onUpdateFlip={(id, patch) => setYardItems((prev) => updateYardFlip(prev, id, patch))}
         onRemoveItem={(id) => setYardItems((prev) => removeYardSaleItem(prev, id))}
         onClear={() => setYardItems([])}
         onScanNext={() => beginYardScan('camera')}
