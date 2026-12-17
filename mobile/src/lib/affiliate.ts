@@ -49,6 +49,7 @@ export const getAffiliateUrl = (url?: string, retailer?: string, productName?: s
         urlObj.searchParams.set('mkrid', '711-53200-19255-0');
         urlObj.searchParams.set('siteid', '0');
         urlObj.searchParams.set('campid', config.ebayCampaignId);
+        urlObj.searchParams.set('customid', 'swiftscan');
         urlObj.searchParams.set('toolid', '10001');
         urlObj.searchParams.set('mkevt', '1');
       }

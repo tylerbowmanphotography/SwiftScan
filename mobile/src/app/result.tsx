@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
+import { FlipCalculator } from '../components/FlipCalculator';
 import { GiftList } from '../components/GiftList';
 import { Purchases } from '../components/Purchases';
 import { SaleCheck } from '../components/SaleCheck';
@@ -24,6 +25,7 @@ import { tripItemId } from '../lib/tripCart';
 import type { ProductScanResult } from '../lib/types';
 import { unitPriceLabel } from '../lib/unitPrice';
 import { useRunScan } from '../lib/useRunScan';
+import { cleanCampaignId } from '../lib/reseller';
 import { yardSaleItemId } from '../lib/yardSale';
 
 export default function ResultScreen() {
@@ -183,6 +185,17 @@ export default function ResultScreen() {
         {r.pricesAreEstimates !== false ? (
           <Text style={styles.disclaimer}>Prices are AI estimates, not live quotes. Check the store before you buy.</Text>
         ) : null}
+        <View key={r.productName}>
+        <FlipCalculator
+          productName={r.productName}
+          brand={r.brand}
+          specs={r.keySpecs}
+          goodPrice={r.goodPrice}
+          msrp={r.msrp}
+          greatDealPrice={r.greatDealPrice}
+          campaignId={cleanCampaignId(config?.affiliate?.ebayCampaignId)}
+        />
+        </View>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <SecondaryButton

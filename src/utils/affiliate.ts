@@ -2,6 +2,7 @@
  * Affiliate link builder. IDs come from the server (/api/config, set via env vars on the host),
  * never hard-coded. With no ID configured a link goes to the product with no tracking.
  */
+import { cleanCampaignId } from './reseller';
 export interface AffiliateConfig {
   amazonTag?: string | null;
   ebayCampaignId?: string | null;
@@ -16,6 +17,11 @@ export const setAffiliateConfig = (c: AffiliateConfig | undefined | null) => {
   config = c || {};
 };
 export const getAffiliateConfig = () => config;
+
+/** eBay campaign id from /api/config, or from VITE_EBAY_CAMPAIGN_ID when the API has none. */
+export function clientEbayCampaignId(): string {
+  return cleanCampaignId(config.ebayCampaignId) || cleanCampaignId(import.meta.env.VITE_EBAY_CAMPAIGN_ID);
+}
 
 /** True when at least one affiliate program is configured (links may earn commission). */
 export const hasAffiliateIds = (c: AffiliateConfig = config) =>
@@ -49,6 +55,7 @@ export const getAffiliateUrl = (url?: string, retailer?: string, productName?: s
         urlObj.searchParams.set('mkrid', '711-53200-19255-0');
         urlObj.searchParams.set('siteid', '0');
         urlObj.searchParams.set('campid', config.ebayCampaignId);
+        urlObj.searchParams.set('customid', 'swiftscan');
         urlObj.searchParams.set('toolid', '10001');
         urlObj.searchParams.set('mkevt', '1');
       }

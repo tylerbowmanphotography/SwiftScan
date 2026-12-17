@@ -3,17 +3,19 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FlipCalculator } from '../components/FlipCalculator';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
+import { cleanCampaignId } from '../lib/reseller';
 import { useApp } from '../lib/store';
 import { type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
 import { formatYardSaleCsv, formatYardSaleText, summarizeYardSale, yardSaleScanGate } from '../lib/yardSale';
 
-const money = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : 'Unknown');
+const money = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—');
 
 export default function YardScreen() {
   const insets = useSafeAreaInsets();
-  const { yard, usage, user, updateYardQty, updateYardAsk, removeYardItem, clearYard } = useApp();
+  const { yard, usage, user, config, updateYardQty, updateYardFlip, removeYardItem, clearYard } = useApp();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const summary = summarizeYardSale(yard);
@@ -32,7 +34,15 @@ export default function YardScreen() {
     Share.share({ message: formatYardSaleText(yard) }).catch(() => {});
   };
   const shareCsv = () => {
-    Share.share({ title: 'swiftscan-yard-sale.csv', message: formatYardSaleCsv(yard) }).catch(() => {});
+    if (!isPro) {
+      Alert.alert('CSV export is a Pro feature', 'Pro shares this haul with buy cost, fees, profit, ROI, and links.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Go Pro', onPress: () => router.push('/pro') },
+      ]);
+      return;
+    }
+    const ebayCampaignId = cleanCampaignId(config?.affiliate?.ebayCampaignId);
+    Share.share({ title: 'swiftscan-yard-sale.csv', message: formatYardSaleCsv(yard, { ebayCampaignId }) }).catch(() => {});
   };
   const confirmClear = () => {
     Alert.alert('Clear yard sale list?', 'This only removes it on this phone.', [
@@ -70,22 +80,29 @@ export default function YardScreen() {
       ) : (
         <>
           <Card style={{ gap: 10 }}>
-            <Text style={styles.summaryTitle}>{`${summary.itemCount} ${summary.itemCount === 1 ? 'item' : 'items'}`}</Text>
+            <Text style={styles.summaryTitle}>{`Haul summary · ${summary.itemCount} ${summary.itemCount === 1 ? 'item' : 'items'} scanned`}</Text>
             <View style={styles.totalRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Fair total</Text>
-                <Text style={styles.fairVal}>{money(summary.fairTotal)}</Text>
+                <Text style={styles.label}>Total buy cost</Text>
+                <Text style={styles.totalVal}>{money(summary.buyTotal)}</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Asking total</Text>
-                <Text style={styles.totalVal}>{money(summary.askingTotal)}</Text>
+                <Text style={styles.label}>Est. resale</Text>
+                <Text style={styles.totalVal}>{money(summary.resaleTotal)}</Text>
               </View>
             </View>
+            <View>
+              <Text style={styles.label}>Est. net profit</Text>
+              <Text style={styles.fairVal}>{money(summary.netTotal)}</Text>
+            </View>
+            {summary.bestFlip ? (
+              <Text style={styles.bestFlip}>{`Best flip: ${summary.bestFlip.productName} · $${summary.bestFlip.netProfit.toFixed(2)}`}</Text>
+            ) : null}
             <Text style={styles.muted}>
-              Fair prices come from each item’s price check.
+              Resale starts from each scan’s fair price. Profit uses the buy cost, platform fees, and shipping on that row.
               {summary.unknownCount > 0
-                ? ` ${summary.unknownCount} ${summary.unknownCount === 1 ? 'item has' : 'items have'} no fair price and ${summary.unknownCount === 1 ? 'is' : 'are'} left out of the fair total.`
-                : ' Unknown prices are left out of the total.'}
+                ? ` ${summary.unknownCount} ${summary.unknownCount === 1 ? 'item has' : 'items have'} no fair price until you type a resale price.`
+                : ''}
             </Text>
           </Card>
 
@@ -102,45 +119,42 @@ export default function YardScreen() {
                   <Ionicons name="trash-outline" size={18} color={colors.textFaint} />
                 </Pressable>
               </View>
-              <Text style={styles.fairLine}>
-                {item.fairPrice == null
-                  ? 'Fair unknown'
-                  : `Fair $${item.fairPrice.toFixed(2)}${item.lineFair != null && item.quantity > 1 ? ` · $${item.lineFair.toFixed(2)} for ${item.quantity}` : ''}`}
-              </Text>
-              <View style={styles.inputs}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={styles.label}>Quantity</Text>
-                  <TextInput
-                    value={String(item.quantity)}
-                    onChangeText={(txt) => {
-                      const n = Number(txt.replace(/[^0-9]/g, ''));
-                      if (Number.isFinite(n) && n >= 1) updateYardQty(item.id, n);
-                    }}
-                    keyboardType="number-pad"
-                    accessibilityLabel={`Quantity for ${item.productName}`}
-                    style={styles.input}
-                  />
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={styles.label}>Asking price</Text>
-                  <TextInput
-                    value={item.askingPrice !== undefined ? String(item.askingPrice) : ''}
-                    onChangeText={(txt) => {
-                      const clean = txt.replace(/[^0-9.]/g, '');
-                      if (!clean) {
-                        updateYardAsk(item.id, undefined);
-                        return;
-                      }
-                      const n = Number(clean);
-                      if (Number.isFinite(n) && n > 0) updateYardAsk(item.id, n);
-                    }}
-                    placeholder="Unknown"
-                    placeholderTextColor={colors.textFaint}
-                    keyboardType="decimal-pad"
-                    accessibilityLabel={`Asking price for ${item.productName}`}
-                    style={styles.input}
-                  />
-                </View>
+              <View style={{ gap: 4, maxWidth: 120 }}>
+                <Text style={styles.label}>Quantity</Text>
+                <TextInput
+                  value={String(item.quantity)}
+                  onChangeText={(txt) => {
+                    const n = Number(txt.replace(/[^0-9]/g, ''));
+                    if (Number.isFinite(n) && n >= 1) updateYardQty(item.id, n);
+                  }}
+                  keyboardType="number-pad"
+                  accessibilityLabel={`Quantity for ${item.productName}`}
+                  style={styles.input}
+                />
+              </View>
+              <FlipCalculator
+                embedded
+                productName={item.productName}
+                brand={item.brand}
+                goodPrice={item.resalePrice ?? item.fairPrice}
+                campaignId={cleanCampaignId(config?.affiliate?.ebayCampaignId)}
+                initial={{
+                  buyCost: item.buyCost ?? item.askingPrice,
+                  resalePrice: item.resalePrice ?? item.fairPrice,
+                  platform: item.platform,
+                  shipping: item.shipping,
+                  customFeePct: item.customFeePct,
+                }}
+                onChange={(draft) => updateYardFlip(item.id, draft)}
+              />
+              <View style={{ gap: 4 }}>
+                <Text style={styles.label}>Notes</Text>
+                <TextInput
+                  value={item.notes || ''}
+                  onChangeText={(notes) => updateYardFlip(item.id, { notes })}
+                  accessibilityLabel={`Notes for ${item.productName}`}
+                  style={styles.input}
+                />
               </View>
             </Card>
           ))}
@@ -177,6 +191,7 @@ function makeStyles(colors: ColorPalette) {
     fairVal: { color: colors.pink600, fontSize: 24, fontWeight: '900' },
     itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
     fairLine: { color: colors.pink600, fontSize: 14, fontWeight: '800' },
+    bestFlip: { color: colors.pink600, fontSize: 14, fontWeight: '800' },
     inputs: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
     input: {
       height: 40,

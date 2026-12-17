@@ -49,6 +49,7 @@ import { toPublicError } from '../utils/publicError';
 import { storePageForRetailer } from '../data/stores';
 import { ReportIncorrectScanModal } from './ReportIncorrectScanModal';
 import { AdBanner } from './AdBanner';
+import { FlipCalculator } from './FlipCalculator';
 import { SaleCheckCard } from './SaleCheckCard';
 import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
@@ -636,6 +637,17 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
             <span className="text-slate-500 dark:text-slate-400"> These are SwiftScan estimates, not store prices.</span>
           </p>
         ) : null}
+      </div>
+
+      <div key={result.productName}>
+      <FlipCalculator
+        productName={result.productName}
+        brand={result.brand}
+        specs={result.keySpecs}
+        goodPrice={result.goodPrice}
+        msrp={result.msrp}
+        greatDealPrice={result.greatDealPrice}
+      />
       </div>
 
       <SaleCheckCard result={result} onWatchPrice={onWatchPrice} prefill={salePrefill} onPrefillUsed={onSalePrefillUsed} />
