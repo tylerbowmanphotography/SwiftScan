@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { UsageStats } from '../components/UsageStats';
 import * as api from '../lib/api';
@@ -10,6 +11,8 @@ import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
 import { radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
+
+const REF_KEY = 'ss_ref';
 
 export default function AccountScreen() {
   const { user, usage, config, refreshConfig, signOut } = useApp();
@@ -21,6 +24,31 @@ export default function AccountScreen() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refCode, setRefCode] = useState('');
+  const [referral, setReferral] = useState<api.ReferralStatus | null>(null);
+  const [referralEmail, setReferralEmail] = useState<string | null>(null);
+  const [refNote, setRefNote] = useState<string | null>(null);
+  const shownReferral = user && referralEmail === user.email ? referral : null;
+
+  useEffect(() => {
+    AsyncStorage.getItem(REF_KEY).then((v) => {
+      if (v) setRefCode(v);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    const email = user.email;
+    api.fetchReferral().then((row) => {
+      if (!live) return;
+      setReferral(row);
+      setReferralEmail(email);
+    });
+    return () => {
+      live = false;
+    };
+  }, [user]);
 
   const sendCode = async () => {
     const e = email.trim();
@@ -36,7 +64,8 @@ export default function AccountScreen() {
   const verify = async () => {
     setBusy(true);
     setError(null);
-    const r = await api.verifyCode(email.trim(), code.trim());
+    const stored = refCode.trim() || (await AsyncStorage.getItem(REF_KEY)) || '';
+    const r = await api.verifyCode(email.trim(), code.trim(), stored || undefined);
     if (r.ok) {
       await refreshConfig();
       setBusy(false);
@@ -98,6 +127,48 @@ export default function AccountScreen() {
               <PrimaryButton title="Go Pro · unlimited scans" onPress={() => router.push('/pro')} icon={<Ionicons name="sparkles" size={18} color="#fff" />} />
             ) : null}
             <Text style={styles.muted}>Your saved scans and price alerts sync with your account on the web.</Text>
+            {shownReferral ? (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.subTitle}>Give 5 scans, get 5 scans</Text>
+                <Text style={styles.muted}>
+                  {`Share your link. When a new person signs up with it and finishes their first price check, you both get ${shownReferral.perReferral} bonus scans. You can earn up to ${shownReferral.monthCap} a month.`}
+                </Text>
+                <Text style={styles.codeLine}>{shownReferral.url}</Text>
+                {shownReferral.bonus > 0 ? <Text style={styles.muted}>{`${shownReferral.bonus} bonus scans left. They sit on top of today's free scans.`}</Text> : null}
+                {shownReferral.status === 'pending' && shownReferral.appliedCode ? (
+                  <Text style={styles.muted}>{`Code ${shownReferral.appliedCode} is saved. Bonus scans land after your first price check.`}</Text>
+                ) : null}
+                <Text style={styles.muted}>{`${shownReferral.monthEarned} of ${shownReferral.monthCap} referral scans earned this month.`}</Text>
+                <SecondaryButton
+                  title="Share referral link"
+                  onPress={() => Share.share({ message: `Get 5 extra SwiftScan price checks: ${shownReferral.url}` })}
+                  icon={<Ionicons name="share-outline" size={18} color={colors.textMuted} />}
+                />
+                {shownReferral.canApply ? (
+                  <View style={{ gap: 8 }}>
+                    <TextInput
+                      value={refCode}
+                      onChangeText={(t) => setRefCode(t.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12).toLowerCase())}
+                      placeholder="Friend's code"
+                      placeholderTextColor={colors.textFaint}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={styles.input}
+                    />
+                    <SecondaryButton
+                      title="Apply code"
+                      onPress={async () => {
+                        setRefNote(null);
+                        const r = await api.applyReferral(refCode.trim());
+                        setRefNote(r.ok ? r.message || 'Referral saved.' : r.error || 'Could not save that code.');
+                        if (r.ok) setReferral(await api.fetchReferral());
+                      }}
+                    />
+                  </View>
+                ) : null}
+                {refNote ? <Text style={styles.muted}>{refNote}</Text> : null}
+              </View>
+            ) : null}
             {user.isAdmin ? <UsageStats /> : null}
             <SecondaryButton title="Sign out" onPress={confirmSignOut} textStyle={{ color: colors.rose }} />
             <Pressable onPress={confirmDelete} disabled={busy} style={{ alignSelf: 'center', paddingVertical: 6 }} hitSlop={8} accessibilityRole="button">
@@ -132,18 +203,33 @@ export default function AccountScreen() {
                 onSubmitEditing={sendCode}
               />
             ) : (
-              <TextInput
-                value={code}
-                onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
-                placeholder="123456"
-                placeholderTextColor={colors.textFaint}
-                style={[styles.input, { letterSpacing: 8, fontSize: 24, textAlign: 'center' }]}
-                keyboardType="number-pad"
-                textContentType="oneTimeCode"
-                autoComplete="one-time-code"
-                autoFocus
-                onSubmitEditing={verify}
-              />
+              <>
+                <TextInput
+                  value={code}
+                  onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  placeholderTextColor={colors.textFaint}
+                  style={[styles.input, { letterSpacing: 8, fontSize: 24, textAlign: 'center' }]}
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  onSubmitEditing={verify}
+                />
+                <TextInput
+                  value={refCode}
+                  onChangeText={(t) => {
+                    const v = t.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12).toLowerCase();
+                    setRefCode(v);
+                    AsyncStorage.setItem(REF_KEY, v).catch(() => {});
+                  }}
+                  placeholder="Friend's code (optional)"
+                  placeholderTextColor={colors.textFaint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.input}
+                />
+              </>
             )}
             {error ? <Text style={{ color: colors.rose, fontSize: 14 }}>{error}</Text> : null}
             {step === 'email' ? (
@@ -210,5 +296,6 @@ function makeStyles(colors: ColorPalette) {
     segText: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
     links: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 8 },
     link: { color: colors.textMuted, fontSize: 14, textDecorationLine: 'underline' },
+    codeLine: { color: colors.text, fontSize: 13, fontWeight: '700' },
   });
 }

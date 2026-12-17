@@ -14,6 +14,7 @@ import { clean, hmac, safeEqual, readCookie, setCookie, clientIp, hashShort, app
 import { appleProProductIds, appleTxStatus, getAppleVerifier } from "./apple";
 import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat } from "./stats";
 import { countsAsBillableScan } from "./scanCount";
+import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
 import { applyEbayPartner, ebaySearchUrl } from "../src/utils/reseller";
 
 // ---------------------------------------------------------------------------
@@ -424,6 +425,8 @@ export interface Usage {
   used: number;
   remaining: number | null;
   exhausted: boolean;
+  /** Unused referral bonus scans. Included in limit and remaining. Omitted when zero. */
+  bonus?: number;
 }
 
 const DEVICE_COOKIE = "ss_d";
@@ -465,16 +468,25 @@ interface UsageDetail extends Usage {
   source: "db" | "cookie";
 }
 
-function buildUsage(pro: boolean, used: number, ipUsed: number): Usage {
-  const limit = getFreeScanLimit();
-  const exhausted = !pro && (used >= limit || ipUsed >= getIpLimit(limit));
-  return {
+function buildUsage(pro: boolean, used: number, ipUsed: number, allow?: { balance: number; spentToday: number }): Usage {
+  const base = getFreeScanLimit();
+  const balance = Math.max(0, Math.floor(allow?.balance || 0));
+  const spentToday = !pro && Number.isFinite(base) ? Math.max(0, Math.floor(allow?.spentToday || 0)) : 0;
+  // spentToday keeps the daily cap stable after a bonus scan is moved out of the balance.
+  const extra = !pro && Number.isFinite(base) ? balance + spentToday : 0;
+  const limit = Number.isFinite(base) ? base + extra : base;
+  const ipBase = getIpLimit(Number.isFinite(base) ? base : limit);
+  const ipLimit = Number.isFinite(ipBase) ? ipBase + extra : ipBase;
+  const exhausted = !pro && ((Number.isFinite(limit) && used >= limit) || (Number.isFinite(ipLimit) && ipUsed >= ipLimit));
+  const usage: Usage = {
     isPro: pro,
     limit: Number.isFinite(limit) ? limit : null,
     used,
     remaining: pro || !Number.isFinite(limit) ? null : exhausted ? 0 : Math.max(limit - used, 0),
     exhausted,
   };
+  if (!pro && balance > 0) usage.bonus = balance;
+  return usage;
 }
 
 export async function getUsageDetail(req: Request, res?: Response): Promise<UsageDetail> {
@@ -488,8 +500,13 @@ export async function getUsageDetail(req: Request, res?: Response): Promise<Usag
         (email ? proRecordActive(await getProRecord(email)) || (await weekendPassActive(email)) : false) ||
         cookieIsPro(req);
       const keys = quotaKeys(req, res, day, email);
-      const [d, i, u] = await Promise.all([readNum(store, keys.device), readNum(store, keys.ip), readNum(store, keys.user)]);
-      return { ...buildUsage(pro, Math.max(d, u), i), email, source: "db" };
+      const [d, i, u, allow] = await Promise.all([
+        readNum(store, keys.device),
+        readNum(store, keys.ip),
+        readNum(store, keys.user),
+        readBonusAllowance(email, day),
+      ]);
+      return { ...buildUsage(pro, Math.max(d, u), i, allow), email, source: "db" };
     } catch (err: any) {
       console.warn("Quota DB read failed, falling back to cookies:", err?.message || err);
     }
@@ -513,7 +530,9 @@ async function recordScan(req: Request, res: Response, before: UsageDetail): Pro
         store.incr(keys.ip, QUOTA_TTL),
         keys.user ? store.incr(keys.user, QUOTA_TTL) : Promise.resolve(0),
       ]);
-      return buildUsage(false, Math.max(d, u), 0);
+      const newUsed = Math.max(d, u);
+      const allow = before.email ? await consumeBonusScan(before.email, day, newUsed, getFreeScanLimit()) : undefined;
+      return buildUsage(false, newUsed, 0, allow);
     } catch (err: any) {
       console.warn("Quota DB write failed, using cookie counter:", err?.message || err);
     }
@@ -551,14 +570,21 @@ export async function scanQuota(req: Request, res: Response, next: NextFunction)
     const billable = res.statusCode === 200 && countsAsBillableScan(body);
     if (billable) recordScanStat(req);
     const counts = billable && !before.isPro;
+    const credit = billable && before.email ? creditReferralOnFirstScan(before.email).catch((err) => {
+      console.warn("Referral credit failed:", err?.message || err);
+    }) : Promise.resolve();
     if (counts) {
-      recordScan(req, res, before)
+      credit
+        .then(() => recordScan(req, res, before))
         .then((usage) => originalJson({ ...body, usage }))
         .catch(() => originalJson({ ...body, usage: beforeUsage }));
       return res;
     }
-    if (body && typeof body === "object" && !("usage" in body)) body = { ...body, usage: beforeUsage };
-    return originalJson(body);
+    credit.finally(() => {
+      const payload = body && typeof body === "object" && !("usage" in body) ? { ...body, usage: beforeUsage } : body;
+      originalJson(payload);
+    });
+    return res;
   };
   next();
 }

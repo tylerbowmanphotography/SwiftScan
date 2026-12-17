@@ -7,11 +7,13 @@ import type { Express } from "express";
 import { getStore } from "./db";
 import { endSession, readSessionEmail } from "./auth";
 import { endProForDeletedAccount } from "./monetization";
+import { removeReferralCode } from "./referral";
 
 export async function deleteAccountData(email: string): Promise<void> {
   const s = getStore();
   if (!s) throw new Error("No database configured");
   await endProForDeletedAccount(email);
+  await removeReferralCode(email);
   await s.del(`alerts:${email}`);
   await s.del(`push:${email}`);
   await s.srem("alerts:index", email);

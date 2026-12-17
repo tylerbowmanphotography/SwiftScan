@@ -390,6 +390,61 @@ export function formatYardSaleCsv(items: YardSaleItem[], opts: YardCsvOptions = 
   return [header, ...rows].join('\n');
 }
 
+export interface HaulCardFlip {
+  name: string;
+  profit: number;
+}
+
+/** Share card for a thrift haul. Money totals use only rows that have both a paid price and a resale estimate. */
+export interface HaulCard {
+  title: string;
+  itemCount: number;
+  totalPaid: number | null;
+  resaleValue: number | null;
+  netProfit: number | null;
+  bestFlip: HaulCardFlip | null;
+  /** True when at least one row was left out of the money totals. */
+  partial: boolean;
+  site: string;
+}
+
+export function buildHaulCard(items: YardSaleItem[]): HaulCard {
+  const summary = summarizeYardSale(items);
+  const partial = summary.items.some((row) => {
+    const buy = readCost(row.buyCost) ?? readPrice(row.askingPrice);
+    const resale = readResale(row.resalePrice) ?? readPrice(row.fairPrice);
+    return buy == null || resale == null;
+  });
+  const best = summary.bestFlip;
+  return {
+    title: "Today's Thrift Haul",
+    itemCount: summary.itemCount,
+    totalPaid: summary.buyTotal,
+    resaleValue: summary.resaleTotal,
+    netProfit: summary.netTotal,
+    bestFlip: best ? { name: best.productName, profit: best.netProfit } : null,
+    partial,
+    site: 'swiftscan.store',
+  };
+}
+
+export function formatHaulCardText(card: HaulCard): string {
+  const money = (v: number | null, missing: string) => (v == null ? missing : formatUsd(v));
+  const lines = [
+    card.title,
+    'SwiftScan',
+    '',
+    `Items scanned: ${card.itemCount}`,
+    `Total paid: ${money(card.totalPaid, 'add what you paid')}`,
+    `Est. resale value: ${money(card.resaleValue, 'unknown')}`,
+    `Est. net profit: ${money(card.netProfit, 'unknown')}`,
+  ];
+  if (card.bestFlip) lines.push(`Best flip: ${card.bestFlip.name} (${formatUsd(card.bestFlip.profit)})`);
+  if (card.partial) lines.push('Items missing a paid price or a resale estimate are left out of the money totals.');
+  lines.push('', card.site);
+  return lines.join('\n');
+}
+
 /** Free accounts can try yard sale until the same daily scan limit a normal scan uses. */
 export function yardSaleScanGate(usage: { isPro?: boolean; exhausted?: boolean } | null | undefined): 'scan' | 'upgrade' {
   if (!usage || usage.isPro) return 'scan';

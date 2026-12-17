@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Camera, Download, Search, Share2, Tags, Trash2, X } from 'lucide-react';
+import { shareHaulCard } from '../utils/haulCardImage';
 import { FlipCalculator } from './FlipCalculator';
 import { clientEbayCampaignId } from '../utils/affiliate';
 import {
+  buildHaulCard,
   formatYardSaleCsv,
   formatYardSaleText,
   summarizeYardSale,
@@ -49,6 +51,18 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   const [csvTeaser, setCsvTeaser] = useState(false);
   if (!isOpen) return null;
   const summary = summarizeYardSale(items);
+
+  const shareHaul = async () => {
+    try {
+      const result = await shareHaulCard(buildHaulCard(items));
+      if (result === 'cancelled') return;
+      setShareNote(result === 'shared' ? 'Haul card shared' : 'Haul card saved');
+      window.setTimeout(() => setShareNote(null), 2000);
+    } catch {
+      setShareNote('Could not make the haul card');
+      window.setTimeout(() => setShareNote(null), 2000);
+    }
+  };
 
   const shareText = async () => {
     const text = formatYardSaleText(items);
@@ -264,6 +278,15 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
             <button type="button" onClick={onScanNext} className="ss-btn-primary w-full py-2.5 text-sm">
               <Camera size={16} aria-hidden />
               Scan next item
+            </button>
+            <button
+              type="button"
+              onClick={shareHaul}
+              className="ss-btn-primary w-full py-2.5 text-sm"
+              aria-label="Share haul card image"
+            >
+              <Share2 size={15} aria-hidden />
+              Share haul card
             </button>
             <div className="flex gap-2">
               <button

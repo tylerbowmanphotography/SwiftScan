@@ -5,6 +5,7 @@ import dotenv from "dotenv";
 import { registerMonetizationRoutes, scanQuota } from "./server/monetization";
 import { ADS_TXT_BODY } from "./server/adsTxt";
 import { registerAuthRoutes } from "./server/auth";
+import { registerReferralRoutes } from "./server/referral";
 import { registerAccountRoutes } from "./server/account";
 import { registerAlertRoutes, type PriceEstimate } from "./server/alerts";
 import { registerPushRoutes } from "./server/push";
@@ -290,6 +291,7 @@ function getGeminiClient() {
 
 // Accounts + monetization: /api/auth/*, /api/config, /api/checkout*, /api/billing-portal, /api/stripe-webhook
 registerAuthRoutes(app);
+registerReferralRoutes(app);
 registerAccountRoutes(app);
 registerMonetizationRoutes(app);
 

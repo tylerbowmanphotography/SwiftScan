@@ -623,6 +623,14 @@ small,p.note{color:var(--muted);font-size:14px}
 <main>
 <h1>Recent price checks</h1>
 <p>Estimated price ranges from recent SwiftScan scans. Viewing a stored check never uses AI or your daily scan limit.</p>
+<h2>Reseller fee calculators</h2>
+<p>Estimate seller fees and net profit before you list. The math stays in your browser and does not use a price check or AI.</p>
+<ul>
+<li><a href="/tools/ebay-fee-calculator">eBay fee calculator</a></li>
+<li><a href="/tools/poshmark-fee-calculator">Poshmark fee calculator</a></li>
+<li><a href="/tools/mercari-fee-calculator">Mercari fee calculator</a></li>
+<li><a href="/tools/reseller-profit-calculator">Reseller profit calculator</a> (eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon)</li>
+</ul>
 <p><a class="cta" href="/?scan=1">Scan an item</a><a class="cta ghost" href="https://apps.apple.com/app/id6823987573" rel="noopener noreferrer">Get the iPhone app</a></p>
 ${pages.length ? `<ul>\n${rows}\n</ul>` : `<p class="note">No public price checks stored yet. Scan an item to publish the first page.</p>`}
 <p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>

@@ -23,9 +23,24 @@ const APPLE_ROOT_CA_G3 = "MIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMB
 
 export const appleBundleId = () => clean(process.env.APPLE_BUNDLE_ID) || "store.swiftscan.app";
 export const appleAppId = () => Number(clean(process.env.APPLE_APP_ID)) || 6823987573;
-/** Product IDs that unlock Pro. Must match the subscription created in App Store Connect. */
-export const appleProProductIds = () =>
-  (clean(process.env.APPLE_PRO_PRODUCT_IDS) || "store.swiftscan.app.pro.monthly").split(/[,\s]+/).filter(Boolean);
+/** Product IDs that unlock Pro. Must match the subscriptions created in App Store Connect. */
+export const APPLE_PRO_MONTHLY_ID = "store.swiftscan.app.pro.monthly";
+export const APPLE_PRO_ANNUAL_ID = "store.swiftscan.app.pro.annual";
+
+/**
+ * Monthly and annual are always recognized. APPLE_PRO_PRODUCT_IDS can add more,
+ * but it cannot drop these two, so an annual purchase still verifies after the
+ * product is created in App Store Connect.
+ */
+export function appleProProductIds(): string[] {
+  const fromEnv = clean(process.env.APPLE_PRO_PRODUCT_IDS).split(/[,\s]+/).filter(Boolean);
+  const ids = fromEnv.length ? fromEnv : [APPLE_PRO_MONTHLY_ID];
+  const out: string[] = [];
+  for (const id of [...ids, APPLE_PRO_MONTHLY_ID, APPLE_PRO_ANNUAL_ID]) {
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
 
 export interface AppleVerifier {
   transaction(jws: string): Promise<{ tx: JWSTransactionDecodedPayload; environment: string }>;

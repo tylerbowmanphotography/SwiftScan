@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reseller Profit Calculator | eBay, Poshmark, Mercari, Facebook, Amazon | SwiftScan</title>
+<meta name="description" content="Compare estimated seller fees and net profit for one item on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Free side-by-side calculator from SwiftScan.">
+<link rel="canonical" href="https://www.swiftscan.store/tools/reseller-profit-calculator">
+<meta property="og:title" content="Reseller Profit Calculator | eBay, Poshmark, Mercari, Facebook, Amazon | SwiftScan">
+<meta property="og:description" content="Compare estimated seller fees and net profit for one item on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Free side-by-side calculator from SwiftScan.">
+<meta property="og:url" content="https://www.swiftscan.store/tools/reseller-profit-calculator">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SwiftScan">
+<meta property="og:image" content="https://www.swiftscan.store/logo.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Reseller Profit Calculator | eBay, Poshmark, Mercari, Facebook, Amazon | SwiftScan">
+<meta name="twitter:description" content="Compare estimated seller fees and net profit for one item on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Free side-by-side calculator from SwiftScan.">
+<meta name="theme-color" content="#db2777">
+<meta name="robots" content="index,follow">
+<meta name="apple-itunes-app" content="app-id=6823987573">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Reseller profit calculator","url":"https://www.swiftscan.store/tools/reseller-profit-calculator","applicationCategory":"FinanceApplication","operatingSystem":"Web","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Compare estimated seller fees and net profit for one item on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Free side-by-side calculator from SwiftScan.","provider":{"@type":"Organization","name":"SwiftScan","url":"https://www.swiftscan.store"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Which marketplaces does this compare?","acceptedAnswer":{"@type":"Answer","text":"eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Each row uses that marketplace's published US selling fee. Facebook local pickup is $0 when you check that box. Amazon starts at 15% for most categories and you can switch the category preset."}},{"@type":"Question","name":"Why is Poshmark different when I add shipping?","acceptedAnswer":{"@type":"Answer","text":"Shipping you charge the buyer is added to the fee basis on eBay, Mercari, Facebook shipped checkout, and Amazon. Poshmark's seller fee is only on the item price because the buyer pays Poshmark's label."}},{"@type":"Question","name":"Are these the exact fees I will pay?","acceptedAnswer":{"@type":"Answer","text":"No. Category exceptions, sales tax, ads, store plans, and payment holds change the real fee. Use this to compare the usual cost, then confirm on the marketplace. Scan the item in SwiftScan when you want an estimated resale value to type in as the sale price."}}]},{"@type":"HowTo","name":"How to compare reseller profit across marketplaces","description":"Compare estimated seller fees and net profit for one item on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Free side-by-side calculator from SwiftScan.","step":[{"@type":"HowToStep","position":1,"name":"Enter the sale price","text":"Type the price you expect a buyer to pay for the item."},{"@type":"HowToStep","position":2,"name":"Add shipping and what you paid","text":"Add shipping the buyer pays, the label you pay, and what the item cost you. Leave cost blank if you only want the fee."},{"@type":"HowToStep","position":3,"name":"Compare net profit","text":"Read the estimated fee, payout, and net profit for eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. The highest net is called out under the list."}]}]}</script>
+<style>
+:root{--bg:#f8fafc;--fg:#1e293b;--muted:#475569;--card:#fff;--line:#e2e8f0;--brand:#be185d}
+@media(prefers-color-scheme:dark){:root{--bg:#070b19;--fg:#e2e8f0;--muted:#94a3b8;--card:#0b1124;--line:rgba(255,255,255,.09);--brand:#f9a8d4}}
+*{box-sizing:border-box}
+body{margin:0;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;line-height:1.6;color:var(--fg);background:var(--bg)}
+.bar{border-bottom:1px solid var(--line);background:var(--card)}
+.bar div{max-width:760px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-weight:900;font-size:20px;letter-spacing:-.02em;color:var(--fg);text-decoration:none}.brand span{color:var(--brand)}
+.back{font-weight:700;font-size:14px;text-decoration:none;color:var(--brand)}
+main{max-width:760px;margin:28px auto 64px;padding:28px 22px 36px;background:var(--card);border:1px solid var(--line);border-radius:24px}
+@media(max-width:800px){main{margin:16px 12px 48px;padding:22px 18px}}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.025em;font-weight:900;margin:0 0 8px}
+h2{font-size:19px;margin:28px 0 6px}
+h3{font-size:16px;margin:18px 0 4px}
+p,li{font-size:16px}small,.note{color:var(--muted)}a{color:var(--brand)}
+form{display:grid;gap:12px;margin:18px 0}
+label{display:grid;gap:6px;font-size:13px;font-weight:800}
+input,select{width:100%;font:inherit;font-size:16px;font-weight:700;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+label.check{display:flex;align-items:center;gap:8px;font-size:14px}
+label.check input{width:auto}
+.deal{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
+.stat{margin:6px 0}
+.cta{display:inline-block;margin:6px 8px 0 0;padding:12px 16px;border-radius:12px;background:#db2777;color:#fff;font-weight:800;text-decoration:none}
+.ghost{background:transparent;color:var(--brand);border:2px solid #db2777}
+:focus-visible{outline:2px solid #db2777;outline-offset:2px}
+</style></head><body data-calculator="compare">
+<header class="bar"><div><a class="brand" href="/">Swift<span>Scan</span></a><a class="back" href="/prices">Price checks</a></div></header>
+<main>
+<h1>Reseller profit calculator</h1>
+<p>Enter one sale and see estimated fees and net profit side by side on eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Nothing is sent to a server. SwiftScan does not look up a live price here.</p>
+<form id="calc">
+<label for="sale">Sale price<input id="sale" name="sale" type="number" min="0" step="0.01" inputmode="decimal" value="40" required></label>
+<label for="ship">Shipping you charge the buyer<input id="ship" name="ship" type="number" min="0" step="0.01" inputmode="decimal" value="8"></label>
+<label for="cost">What you paid for the item<input id="cost" name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="12"></label>
+<label for="label">Shipping you pay<input id="label" name="label" type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>
+<label for="amazon">Amazon fee preset<select id="amazon" name="amazon"><option value="general" selected>Most categories (15%)</option><option value="clothing">Clothing and accessories (17%)</option><option value="electronics">Consumer electronics (8%)</option><option value="media">Books, music, and video (15% + $1.80 closing)</option><option value="individual">Individual plan, most categories (15% + $0.99)</option></select></label>
+<label class="check" for="local"><input id="local" name="local" type="checkbox"> Facebook sale is local pickup ($0 fee)</label>
+</form>
+<h2>Estimated payout</h2>
+<p class="note">Example for a $40 item, $8 shipping charged to the buyer, and a $12 cost. Shipping you pay is $0. Change the numbers and the estimate updates on this page.</p>
+<div id="result" aria-live="polite">
+<div class="deal"><b>eBay</b><p class="stat"><b>Estimated fee</b> $6.93</p><p class="stat"><b>You receive</b> $41.07</p><p class="stat"><b>Net profit</b> $29.07</p></div>
+<div class="deal"><b>Poshmark</b><p class="stat"><b>Estimated fee</b> $8.00</p><p class="stat"><b>You receive</b> $32.00</p><p class="stat"><b>Net profit</b> $20.00</p></div>
+<div class="deal"><b>Mercari</b><p class="stat"><b>Estimated fee</b> $4.80</p><p class="stat"><b>You receive</b> $43.20</p><p class="stat"><b>Net profit</b> $31.20</p></div>
+<div class="deal"><b>Facebook Marketplace</b><p class="stat"><b>Estimated fee</b> $4.80</p><p class="stat"><b>You receive</b> $43.20</p><p class="stat"><b>Net profit</b> $31.20</p></div>
+<div class="deal"><b>Amazon</b><p class="stat"><b>Estimated fee</b> $7.20</p><p class="stat"><b>You receive</b> $40.80</p><p class="stat"><b>Net profit</b> $28.80</p></div>
+</div>
+
+<p class="note">These are estimates from published US seller fees as of December 2026, not a quote from the marketplace. Category rates, sales tax, ads, and store plans can change what you pay.</p>
+<p><a class="cta" href="/?scan=1">Scan an item on SwiftScan</a><a class="cta ghost" href="https://apps.apple.com/app/id6823987573">Get the iPhone app</a></p>
+<h2>How to compare your profit</h2><ol><li><b>Enter the sale price.</b> Type the price you expect a buyer to pay for the item.</li><li><b>Add shipping and what you paid.</b> Add shipping the buyer pays, the label you pay, and what the item cost you. Leave cost blank if you only want the fee.</li><li><b>Compare net profit.</b> Read the estimated fee, payout, and net profit for eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. The highest net is called out under the list.</li></ol>
+<h2>Questions</h2>
+<h3>Which marketplaces does this compare?</h3><p>eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. Each row uses that marketplace's published US selling fee. Facebook local pickup is $0 when you check that box. Amazon starts at 15% for most categories and you can switch the category preset.</p>
+<h3>Why is Poshmark different when I add shipping?</h3><p>Shipping you charge the buyer is added to the fee basis on eBay, Mercari, Facebook shipped checkout, and Amazon. Poshmark's seller fee is only on the item price because the buyer pays Poshmark's label.</p>
+<h3>Are these the exact fees I will pay?</h3><p>No. Category exceptions, sales tax, ads, store plans, and payment holds change the real fee. Use this to compare the usual cost, then confirm on the marketplace. Scan the item in SwiftScan when you want an estimated resale value to type in as the sale price.</p>
+<h2>More calculators</h2>
+<p><a href="/tools/ebay-fee-calculator">eBay fee calculator</a> · <a href="/tools/poshmark-fee-calculator">Poshmark fee calculator</a> · <a href="/tools/mercari-fee-calculator">Mercari fee calculator</a></p>
+</main>
+<script>function roundMoney(n) {
+  const v = typeof n === "number" ? n : Number(n);
+  if (!Number.isFinite(v)) return 0;
+  return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+function clampMoney(n) {
+  const v = roundMoney(n);
+  if (v < 0) return 0;
+  if (v > 10000000) return 10000000;
+  return v;
+}
+function amazonPresets() {
+  return [
+    { id: "general", label: "Most categories (15%)", rate: 0.15, closing: 0, perItem: 0 },
+    { id: "clothing", label: "Clothing and accessories (17%)", rate: 0.17, closing: 0, perItem: 0 },
+    { id: "electronics", label: "Consumer electronics (8%)", rate: 0.08, closing: 0, perItem: 0 },
+    { id: "media", label: "Books, music, and video (15% + $1.80 closing)", rate: 0.15, closing: 1.8, perItem: 0 },
+    { id: "individual", label: "Individual plan, most categories (15% + $0.99)", rate: 0.15, closing: 0, perItem: 0.99 },
+  ];
+}
+function ebayFee(itemPrice, buyerShipping) {
+  const basis = roundMoney(clampMoney(itemPrice) + clampMoney(buyerShipping));
+  if (basis <= 0) return { fee: 0, basis, percentFee: 0, perOrder: 0 };
+  const rawPercent = basis <= 7500 ? basis * 0.136 : 7500 * 0.136 + (basis - 7500) * 0.0235;
+  const perOrder = basis <= 10 ? 0.3 : 0.4;
+  return { fee: roundMoney(rawPercent + perOrder), basis, percentFee: roundMoney(rawPercent), perOrder };
+}
+function poshmarkFee(itemPrice) {
+  const basis = clampMoney(itemPrice);
+  if (basis <= 0) return { fee: 0, basis };
+  const fee = basis < 15 ? 2.95 : roundMoney(basis * 0.2);
+  return { fee, basis };
+}
+function mercariFee(itemPrice, buyerShipping) {
+  const basis = roundMoney(clampMoney(itemPrice) + clampMoney(buyerShipping));
+  return { fee: roundMoney(basis * 0.1), basis };
+}
+function facebookFee(itemPrice, buyerShipping, localPickup) {
+  const price = clampMoney(itemPrice);
+  if (localPickup) return { fee: 0, basis: price, localPickup: true };
+  const basis = roundMoney(price + clampMoney(buyerShipping));
+  if (basis <= 0) return { fee: 0, basis, localPickup: false };
+  const percent = basis * 0.1;
+  return { fee: roundMoney(Math.max(0.8, percent)), basis, localPickup: false };
+}
+function amazonFee(itemPrice, buyerShipping, presetId) {
+  const presets = amazonPresets();
+  const preset = presets.find((p) => p.id === presetId) || presets[0];
+  const basis = roundMoney(clampMoney(itemPrice) + clampMoney(buyerShipping));
+  const percentFee = basis * preset.rate;
+  const extras = basis > 0 ? preset.closing + preset.perItem : 0;
+  return { fee: roundMoney(percentFee + extras), basis, percentFee: roundMoney(percentFee), preset };
+}
+function quoteMarketplace(id, input) {
+  const sale = clampMoney(input.sale);
+  const buyerShipping = clampMoney(input.buyerShipping);
+  const sellerShipping = clampMoney(input.sellerShipping);
+  const cost = input.itemCost == null || input.itemCost === "" ? null : clampMoney(input.itemCost);
+  let fee = 0;
+  let collectShipping = true;
+  let name = id;
+  if (id === "ebay") {
+    name = "eBay";
+    fee = ebayFee(sale, buyerShipping).fee;
+  } else if (id === "poshmark") {
+    name = "Poshmark";
+    fee = poshmarkFee(sale).fee;
+    collectShipping = false;
+  } else if (id === "mercari") {
+    name = "Mercari";
+    fee = mercariFee(sale, buyerShipping).fee;
+  } else if (id === "facebook") {
+    name = input.localPickup ? "Facebook Marketplace (local pickup)" : "Facebook Marketplace";
+    const fb = facebookFee(sale, buyerShipping, !!input.localPickup);
+    fee = fb.fee;
+    collectShipping = !input.localPickup;
+  } else if (id === "amazon") {
+    name = "Amazon";
+    fee = amazonFee(sale, buyerShipping, input.amazonPreset).fee;
+  }
+  const revenue = roundMoney(sale + (collectShipping ? buyerShipping : 0));
+  const receive = roundMoney(revenue - fee);
+  const net = cost == null ? null : roundMoney(receive - cost - sellerShipping);
+  return { id, name, fee, revenue, receive, net };
+}
+function quoteAll(input) {
+  return ["ebay", "poshmark", "mercari", "facebook", "amazon"].map((id) => quoteMarketplace(id, input));
+}
+function bootResellerCalculator() {
+  var root = document.getElementById("result");
+  var mode = document.body.getAttribute("data-calculator") || "ebay";
+  function readField(id, blank) {
+    var el = document.getElementById(id);
+    if (!el) return blank;
+    var raw = String(el.value || "").trim();
+    if (raw === "") return blank;
+    var n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return blank;
+    return n;
+  }
+  function money(n) {
+    return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  }
+  function line(parent, label, value) {
+    var row = document.createElement("p");
+    row.className = "stat";
+    var b = document.createElement("b");
+    b.textContent = label;
+    row.appendChild(b);
+    row.appendChild(document.createTextNode(" " + value));
+    parent.appendChild(row);
+  }
+  function paint(rows, note) {
+    if (!root) return;
+    root.replaceChildren();
+    var best = null;
+    rows.forEach(function (row) {
+      var card = document.createElement("div");
+      card.className = "deal";
+      var title = document.createElement("b");
+      title.textContent = row.name;
+      card.appendChild(title);
+      line(card, "Estimated fee", money(row.fee));
+      line(card, "You receive", money(row.receive));
+      line(card, "Net profit", row.net == null ? "Add what you paid to see profit" : money(row.net));
+      root.appendChild(card);
+      if (row.net != null && (best == null || row.net > best.net)) best = row;
+    });
+    if (best) {
+      var win = document.createElement("p");
+      var strong = document.createElement("b");
+      strong.textContent = "Highest estimated net: " + best.name + " (" + money(best.net) + ").";
+      win.appendChild(strong);
+      root.appendChild(win);
+    }
+    if (note) {
+      var small = document.createElement("p");
+      var s = document.createElement("small");
+      s.textContent = note;
+      small.appendChild(s);
+      root.appendChild(small);
+    }
+  }
+  function run() {
+    var input = {
+      sale: readField("sale", 0),
+      buyerShipping: readField("ship", 0),
+      sellerShipping: readField("label", 0),
+      itemCost: readField("cost", null),
+      localPickup: !!(document.getElementById("local") && document.getElementById("local").checked),
+      amazonPreset: (document.getElementById("amazon") && document.getElementById("amazon").value) || "general",
+    };
+    var ids = mode === "compare" ? ["ebay", "poshmark", "mercari", "facebook", "amazon"] : [mode];
+    var rows = ids.map(function (id) { return quoteMarketplace(id, input); });
+    paint(rows, "Estimates from published US seller fees. Confirm the current fee on the marketplace before you list.");
+  }
+  var form = document.getElementById("calc");
+  if (form) form.addEventListener("input", run);
+  run();
+}
+bootResellerCalculator();</script>
+<script type="text/javascript">
+var skimlinks_settings = { skimlinks_exclude: ["amazon.com", "amzn.to"] };
+</script>
+<script type="text/javascript" src="https://s.skimresources.com/js/314907X1803746.skimlinks.js"></script>
+</body></html>

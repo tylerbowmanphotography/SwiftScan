@@ -7,6 +7,8 @@ export interface Usage {
   used: number;
   remaining: number | null;
   exhausted: boolean;
+  /** Unused referral bonus scans stacked on today's free limit. */
+  bonus?: number;
 }
 
 export interface AccountUser {
@@ -144,9 +146,49 @@ export async function requestSignInCode(email: string): Promise<{ ok: boolean; e
   return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not send the code.' };
 }
 
-export async function verifySignInCode(email: string, code: string): Promise<{ ok: boolean; error?: string }> {
-  const r = await postJson('/api/auth/verify', 'POST', { email, code });
-  return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not verify the code.' };
+export async function verifySignInCode(email: string, code: string, ref?: string): Promise<{ ok: boolean; error?: string; referral?: string }> {
+  let codeRef = ref?.trim();
+  if (!codeRef) {
+    try {
+      codeRef = localStorage.getItem('ss_ref') || undefined;
+    } catch {
+      /* private mode */
+    }
+  }
+  const r = await postJson('/api/auth/verify', 'POST', { email, code, ...(codeRef ? { ref: codeRef } : {}) });
+  return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not verify the code.', referral: r.data?.referral };
+}
+
+export interface ReferralStatus {
+  code: string;
+  url: string;
+  bonus: number;
+  monthEarned: number;
+  monthCap: number;
+  perReferral: number;
+  appliedCode: string | null;
+  status: string | null;
+  canApply: boolean;
+}
+
+export async function fetchReferral(): Promise<ReferralStatus | null> {
+  try {
+    const res = await fetch('/api/referral', { credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.code) return null;
+    return data as ReferralStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function applyReferral(code: string): Promise<{ ok: boolean; error?: string; message?: string }> {
+  const r = await postJson('/api/referral/apply', 'POST', { code });
+  return { ok: r.ok, error: r.ok ? undefined : r.data?.error, message: r.data?.message };
+}
+
+export async function captureReferral(code: string): Promise<void> {
+  await postJson('/api/referral/capture', 'POST', { code });
 }
 
 export async function signOut(): Promise<void> {
