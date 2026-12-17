@@ -2,6 +2,7 @@
 // /sitemap.xml itself is a sitemap index served by the API (product pages are added there).
 // Run: node scripts/gen-seo.mjs   (also runs as part of `npm run vercel-build`)
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { SKIMLINKS_SNIPPET } from "./skimlinksSnippet.js";
 
 const SITE = "https://www.swiftscan.store";
 const APP_STORE = "https://apps.apple.com/app/id6823987573";
@@ -82,6 +83,7 @@ fetch(${JSON.stringify('/api/deals?store=' + encodeURIComponent(s.name).replace(
   });
 }).catch(function(){document.getElementById('deals').innerHTML='<p>Deals could not load right now.</p>'});
 </script>
+${SKIMLINKS_SNIPPET}
 </body></html>
 `;
 }
