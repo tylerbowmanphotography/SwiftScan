@@ -325,6 +325,8 @@ test("publishing dedupes slugs, keeps checked dates on cache hits, and the publi
     assert.ok(hubHtml.includes('<meta name="apple-itunes-app" content="app-id=6823987573">'));
     assert.ok(hubHtml.includes('/p/012345678905'));
     assert.ok(hubHtml.includes("Sony WH-1000XM5"));
+    assert.ok(hubHtml.includes("/tools/ebay-fee-calculator"));
+    assert.ok(hubHtml.includes("/tools/reseller-profit-calculator"));
     assert.ok(!hubHtml.includes('/p/mystery-object'));
 
     const withSkim = renderPricePage(kept!, {

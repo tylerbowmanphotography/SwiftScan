@@ -61,6 +61,7 @@ import {
 } from './utils/imageValidation';
 import {
   scanFetch, loadConfig, verifyCheckout, fetchServerItems, pushServerItems, saveServerAlert, removeServerAlert,
+  captureReferral, applyReferral,
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
 
@@ -161,8 +162,26 @@ export default function App() {
     window.addEventListener(USAGE_EVENT, onUsage);
     window.addEventListener(LIMIT_EVENT, onLimit);
 
-    // Returning from Stripe Checkout
+    // ?ref=CODE is saved before Stripe's return URL wipes the query string.
     const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get('ref') || '').trim().toLowerCase();
+    if (/^[a-z0-9]{4,12}$/.test(refParam)) {
+      try {
+        localStorage.setItem('ss_ref', refParam);
+      } catch {
+        /* private mode */
+      }
+      captureReferral(refParam).catch(() => {});
+      params.delete('ref');
+      const next = params.toString();
+      if (!params.get('checkout')) {
+        window.history.replaceState({}, '', window.location.pathname + (next ? `?${next}` : '') + window.location.hash);
+      }
+      refreshConfig().then((cfg) => {
+        if (cfg?.user) applyReferral(refParam).catch(() => {});
+      });
+    }
+    // Returning from Stripe Checkout
     const checkout = params.get('checkout');
     if (checkout) {
       const sessionId = params.get('session_id');

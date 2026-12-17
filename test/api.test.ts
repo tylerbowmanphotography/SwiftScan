@@ -544,6 +544,20 @@ appleMod.setAppleVerifierForTests({
 });
 const notify = (c: Client, n: any) => c.post("/api/apple-notifications", { signedPayload: JSON.stringify(n) });
 
+test("apple iap: annual product is offered beside monthly and verifies as Pro", async () => {
+  const c = new Client();
+  const ids = (await c.get("/api/config")).json.iap.apple.productIds as string[];
+  assert.ok(ids.includes("store.swiftscan.app.pro.monthly"));
+  assert.ok(ids.includes("store.swiftscan.app.pro.annual"));
+  assert.ok(ids.indexOf("store.swiftscan.app.pro.monthly") < ids.indexOf("store.swiftscan.app.pro.annual"));
+  await signIn(c, "annual@example.com");
+  const ok = await c.post("/api/iap/apple", {
+    signedTransaction: JSON.stringify(fakeTx({ productId: "store.swiftscan.app.pro.annual", originalTransactionId: "otx-annual", transactionId: "tx-annual" })),
+  });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.usage.isPro, true);
+});
+
 test("apple iap: sign-in required, verified purchase grants Pro, one account per subscription", async () => {
   const c = new Client();
   assert.equal((await c.post("/api/iap/apple", { signedTransaction: JSON.stringify(fakeTx()) })).status, 401);

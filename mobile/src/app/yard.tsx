@@ -7,9 +7,10 @@ import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import { useApp } from '../lib/store';
 import { type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
-import { formatYardSaleCsv, formatYardSaleText, summarizeYardSale, yardSaleScanGate } from '../lib/yardSale';
+import { buildHaulCard, formatHaulCardText, formatYardSaleCsv, formatYardSaleText, summarizeYardSale, yardSaleScanGate } from '../lib/yardSale';
 
 const money = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : 'Unknown');
+const haulMoney = (v: number | null) => (v == null ? '—' : `$${v.toFixed(2)}`);
 
 export default function YardScreen() {
   const insets = useSafeAreaInsets();
@@ -17,6 +18,7 @@ export default function YardScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const summary = summarizeYardSale(yard);
+  const haul = buildHaulCard(yard);
   const isPro = !!(user?.isPro || usage?.isPro);
   const gate = yardSaleScanGate(usage ? { isPro, exhausted: usage.exhausted } : null);
 
@@ -28,6 +30,10 @@ export default function YardScreen() {
     router.push(kind === 'scan' ? { pathname: '/scan', params: { yard: '1' } } : { pathname: '/search', params: { yard: '1' } });
   };
 
+  const shareHaul = () => {
+    const card = buildHaulCard(yard);
+    Share.share({ title: card.title, message: formatHaulCardText(card) }).catch(() => {});
+  };
   const shareText = () => {
     Share.share({ message: formatYardSaleText(yard) }).catch(() => {});
   };
@@ -145,6 +151,17 @@ export default function YardScreen() {
             </Card>
           ))}
 
+          <Card style={{ gap: 8, backgroundColor: colors.pink600, borderWidth: 0 }}>
+            <Text style={styles.haulKicker}>SwiftScan</Text>
+            <Text style={styles.haulTitle}>{"Today's Thrift Haul"}</Text>
+            <Text style={styles.haulLine}>{`${haul.itemCount} ${haul.itemCount === 1 ? 'item' : 'items'} scanned`}</Text>
+            <Text style={styles.haulLine}>{`Total paid: ${haulMoney(haul.totalPaid)}`}</Text>
+            <Text style={styles.haulLine}>{`Est. resale: ${haulMoney(haul.resaleValue)}`}</Text>
+            <Text style={styles.haulLine}>{`Est. net profit: ${haulMoney(haul.netProfit)}`}</Text>
+            {haul.bestFlip ? <Text style={styles.haulLine}>{`Best flip: ${haul.bestFlip.name}`}</Text> : null}
+            <Text style={styles.haulSite}>swiftscan.store</Text>
+          </Card>
+          <PrimaryButton title="Share haul card" onPress={shareHaul} icon={<Ionicons name="share-outline" size={20} color="#fff" />} />
           <PrimaryButton title="Scan next item" onPress={() => startScan('scan')} icon={<Ionicons name="scan" size={20} color="#fff" />} />
           <SecondaryButton title="Search by name" onPress={() => startScan('search')} icon={<Ionicons name="search" size={18} color={colors.textMuted} />} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -177,6 +194,10 @@ function makeStyles(colors: ColorPalette) {
     fairVal: { color: colors.pink600, fontSize: 24, fontWeight: '900' },
     itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
     fairLine: { color: colors.pink600, fontSize: 14, fontWeight: '800' },
+    haulKicker: { color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
+    haulTitle: { color: '#fff', fontSize: 26, fontWeight: '900' },
+    haulLine: { color: '#fff', fontSize: 16, fontWeight: '700' },
+    haulSite: { color: 'rgba(255,255,255,0.85)', fontSize: 14, fontWeight: '800', marginTop: 4 },
     inputs: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
     input: {
       height: 40,

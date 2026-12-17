@@ -11,6 +11,8 @@
     "android",
     "ios",
     "src/lib/widgetSnapshot.test.ts",
-    "src/lib/pricePage.test.ts"
+    "src/lib/pricePage.test.ts",
+    "src/lib/iapProducts.test.ts",
+    "src/lib/haulCard.test.ts"
   ]
 }

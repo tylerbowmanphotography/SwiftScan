@@ -52,6 +52,11 @@ export interface UserRecord {
   email: string;
   createdAt: number;
   stripeCustomerId?: string;
+  /** This person's own share code. */
+  referralCode?: string;
+  /** Code they were referred with. One per account. */
+  referredBy?: string;
+  referralStatus?: "pending" | "credited" | "rejected";
 }
 
 export async function getUser(email: string): Promise<UserRecord | null> {
@@ -139,9 +144,16 @@ export function registerAuthRoutes(app: Express) {
         return res.status(401).json({ success: false, error: "That code isn't right. Check the email and try again." });
       }
       await s.del(key);
+      const prior = await getUser(email);
       await upsertUser(email);
+      let referral: string | undefined;
+      if (!prior) {
+        const { attachReferral, normalizeReferralCode, readReferralCookie } = await import("./referral");
+        const refCode = normalizeReferralCode(req.body?.ref) || readReferralCookie(req);
+        if (refCode) referral = await attachReferral(email, refCode);
+      }
       startSession(req, res, email);
-      return res.json({ success: true, user: { email } });
+      return res.json({ success: true, user: { email }, ...(referral ? { referral } : {}) });
     } catch (err: any) {
       console.warn("Auth verify error:", err?.message || err);
       return res.status(500).json({ success: false, error: "Something went wrong. Please try again." });

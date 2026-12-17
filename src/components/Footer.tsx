@@ -28,6 +28,13 @@ export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
           </nav>
         </div>
 
+        <nav aria-label="Reseller calculators" className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-bold text-slate-700 dark:text-slate-200">
+          <a href="/tools/ebay-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">eBay fees</a>
+          <a href="/tools/poshmark-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Poshmark fees</a>
+          <a href="/tools/mercari-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Mercari fees</a>
+          <a href="/tools/reseller-profit-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Reseller profit</a>
+        </nav>
+
         <nav aria-label="Store deals" className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-bold text-slate-700 dark:text-slate-200">
           {STORE_PAGES.map((s) => (
             <a key={s.slug} href={`/deals/${s.slug}`} className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">

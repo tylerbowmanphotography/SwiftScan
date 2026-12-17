@@ -12,9 +12,13 @@ import {
   updateYardQuantity,
   yardSaleItemFromScan,
   yardSaleScanGate,
+  buildHaulCard,
+  formatHaulCardText,
   MAX_YARD_ITEMS,
   MAX_YARD_QTY,
+  type YardSaleItem,
 } from '../src/utils/yardSale';
+import { buildHaulCard as mobileHaulCard, formatHaulCardText as mobileHaulText } from '../mobile/src/lib/yardSale';
 import type { ProductScanResult } from '../src/types';
 
 function makeScan(partial: Partial<ProductScanResult> & { productName: string }): ProductScanResult {
@@ -150,6 +154,36 @@ test('the list stops at the cap and an empty list has no fake zero total', () =>
   assert.equal(empty.fairTotal, null);
   assert.equal(empty.askingTotal, null);
   assert.equal(formatYardSaleText([]), 'SwiftScan yard sale\n0 items\nFair total: unknown\n');
+});
+
+test('thrift haul card uses only rows with both prices and matches the iPhone copy', () => {
+  const items: YardSaleItem[] = [
+    { id: 'a', productName: 'Jacket', fairPrice: 40, askingPrice: 8, quantity: 1, addedAt: 1 },
+    { id: 'b', productName: 'Mugs', fairPrice: 12, askingPrice: 2, quantity: 3, addedAt: 2 },
+    { id: 'c', productName: 'Lamp', fairPrice: 30, quantity: 1, addedAt: 3 },
+  ];
+  const card = buildHaulCard(items);
+  assert.equal(card.itemCount, 5);
+  assert.equal(card.totalPaid, 14);
+  assert.equal(card.resaleValue, 76);
+  assert.equal(card.netProfit, 62);
+  assert.equal(card.partial, true);
+  assert.deepEqual(card.bestFlip, { name: 'Jacket', profit: 32 });
+  assert.equal(card.netProfit, (card.resaleValue ?? 0) - (card.totalPaid ?? 0));
+  const text = formatHaulCardText(card);
+  assert.match(text, /Today's Thrift Haul/);
+  assert.match(text, /Items scanned: 5/);
+  assert.match(text, /Best flip: Jacket/);
+  assert.match(text, /swiftscan\.store/);
+  assert.equal(text, mobileHaulText(card));
+  assert.deepEqual(mobileHaulCard(items), card);
+
+  const blank = buildHaulCard([{ id: 'x', productName: 'Unknown', quantity: 2, addedAt: 1 }]);
+  assert.equal(blank.totalPaid, null);
+  assert.equal(blank.resaleValue, null);
+  assert.equal(blank.netProfit, null);
+  assert.equal(blank.bestFlip, null);
+  assert.match(formatHaulCardText(blank), /add what you paid/);
 });
 
 test('free users can try yard sale until the same daily limit, and the module makes no model calls', () => {

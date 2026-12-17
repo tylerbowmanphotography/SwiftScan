@@ -19,9 +19,10 @@ import {
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import * as api from './api';
+import { ANNUAL_PRO_PRODUCT_ID, appleProductIds, findAnnualProduct, findMonthlyProduct, MONTHLY_PRO_PRODUCT_ID } from './iapProducts';
 import { useApp } from './store';
 
-export const DEFAULT_PRO_PRODUCT_ID = 'store.swiftscan.app.pro.monthly';
+export const DEFAULT_PRO_PRODUCT_ID = MONTHLY_PRO_PRODUCT_ID;
 export const APPLE_SUBSCRIPTIONS_URL = 'https://apps.apple.com/account/subscriptions';
 
 interface IapState {
@@ -60,7 +61,7 @@ export function IapProvider({ children }: { children: React.ReactNode }) {
   const { config } = useApp();
   const enabled = Platform.OS === 'ios' && !!config?.iap?.apple?.enabled && config?.accounts?.enabled !== false;
   const rawIds = config?.iap?.apple?.productIds;
-  const productIdsKey = rawIds?.length ? rawIds.join(',') : DEFAULT_PRO_PRODUCT_ID;
+  const productIdsKey = appleProductIds(rawIds).join(',');
   const productIds = useMemo(() => productIdsKey.split(',').filter(Boolean), [productIdsKey]);
   if (!enabled) return <Ctx.Provider value={unavailable}>{children}</Ctx.Provider>;
   return <IapEngine productIds={productIds}>{children}</IapEngine>;
@@ -119,15 +120,25 @@ function IapEngine({ productIds, children }: { productIds: string[]; children: R
 
   useEffect(() => {
     if (!iap.connected) return;
+    let cancelled = false;
+    const monthlyOnly = productIds.filter((id) => id !== ANNUAL_PRO_PRODUCT_ID);
+    // Ask for annual too. If StoreKit rejects the unknown product, retry monthly so
+    // the paywall still works before the annual product exists in App Store Connect.
     iap
       .fetchProducts({ skus: productIds, type: 'subs' })
+      .catch(() => (monthlyOnly.length && monthlyOnly.length !== productIds.length ? iap.fetchProducts({ skus: monthlyOnly, type: 'subs' }) : undefined))
       .catch(() => {})
-      .finally(() => setLoadingProduct(false));
+      .finally(() => {
+        if (!cancelled) setLoadingProduct(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [iap.connected, productIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const products = useMemo(() => iap.subscriptions.filter((p) => productIds.includes(p.id)), [iap.subscriptions, productIds]);
-  const annualProduct = useMemo(() => products.find((p) => /annual|year/i.test(p.id)) ?? null, [products]);
-  const monthlyProduct = useMemo(() => products.find((p) => p.id !== annualProduct?.id) ?? null, [products, annualProduct]);
+  const annualProduct = useMemo(() => findAnnualProduct(products), [products]);
+  const monthlyProduct = useMemo(() => findMonthlyProduct(products), [products]);
   const product = monthlyProduct ?? products[0] ?? null;
 
   const buy = useCallback(async (sku?: string) => {

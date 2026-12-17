@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2, Mail, Sparkles } from 'lucide-react';
 import { UsageStats } from './UsageStats';
+import { ReferralPanel } from './ReferralPanel';
 import { AccountUser, requestSignInCode, verifySignInCode, signOut, openBillingPortal, startCheckout } from '../utils/api';
 
 interface Props {
@@ -20,6 +21,13 @@ export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthC
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [refCode, setRefCode] = useState(() => {
+    try {
+      return localStorage.getItem('ss_ref') || '';
+    } catch {
+      return '';
+    }
+  });
   if (!open) return null;
 
   const sendCode = async () => {
@@ -81,7 +89,7 @@ export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthC
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-ink-950/70 backdrop-blur-md" onClick={onClose} />
-      <div className="relative w-full max-w-md bg-white dark:bg-ink-900 rounded-[1.75rem] p-6 sm:p-7 shadow-2xl ring-1 ring-slate-200 dark:ring-white/10 space-y-4">
+      <div className="relative max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-[1.75rem] bg-white p-6 shadow-2xl ring-1 ring-slate-200 dark:bg-ink-900 dark:ring-white/10 sm:p-7">
         <button type="button" onClick={onClose} aria-label="Close" className="absolute top-4 right-4 p-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
           <X size={16} />
         </button>
@@ -95,6 +103,7 @@ export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthC
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {user.isPro ? 'SwiftScan Pro is active: unlimited scans and more price alerts, on every device you sign in on.' : 'Free plan: a few scans a day and 3 price alerts.'}
             </p>
+            <ReferralPanel />
             {user.isPro ? (
               <button type="button" onClick={manage} disabled={busy} className={btnCls}>
                 {busy && <Loader2 size={16} className="animate-spin" />}
@@ -151,6 +160,26 @@ export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthC
                   onKeyDown={(e) => e.key === 'Enter' && code.length === 6 && !busy && checkCode()}
                   placeholder="123456"
                   className={`${inputCls} tracking-[0.4em] text-center font-black text-lg`}
+                />
+                <input
+                  type="text"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={refCode}
+                  onChange={(e) => {
+                    const v = e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+                    setRefCode(v);
+                    try {
+                      if (v) localStorage.setItem('ss_ref', v);
+                      else localStorage.removeItem('ss_ref');
+                    } catch {
+                      /* private mode */
+                    }
+                  }}
+                  placeholder="Friend's code (optional)"
+                  aria-label="Friend's referral code"
+                  className={inputCls}
                 />
                 <button type="button" onClick={checkCode} disabled={busy || code.length !== 6} className={btnCls}>
                   {busy && <Loader2 size={16} className="animate-spin" />}

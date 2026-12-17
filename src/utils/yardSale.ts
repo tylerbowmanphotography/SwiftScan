@@ -249,6 +249,72 @@ export function formatYardSaleCsv(items: YardSaleItem[]): string {
   return [header, ...rows].join('\n');
 }
 
+export interface HaulCardFlip {
+  name: string;
+  profit: number;
+}
+
+/** Share card for a thrift haul. Money totals use only rows that have both a paid price and a resale estimate. */
+export interface HaulCard {
+  title: string;
+  itemCount: number;
+  totalPaid: number | null;
+  resaleValue: number | null;
+  netProfit: number | null;
+  bestFlip: HaulCardFlip | null;
+  /** True when at least one row was left out of the money totals. */
+  partial: boolean;
+  site: string;
+}
+
+export function buildHaulCard(items: YardSaleItem[]): HaulCard {
+  const summary = summarizeYardSale(items);
+  let paid = 0;
+  let resale = 0;
+  let pairs = 0;
+  let best: HaulCardFlip | null = null;
+  let skipped = false;
+  for (const row of summary.items) {
+    if (row.lineFair == null || row.lineAsking == null) {
+      skipped = true;
+      continue;
+    }
+    const profit = round2(row.lineFair - row.lineAsking);
+    paid += row.lineAsking;
+    resale += row.lineFair;
+    pairs++;
+    const name = row.quantity > 1 ? `${row.productName} × ${row.quantity}` : row.productName;
+    if (!best || profit > best.profit) best = { name, profit };
+  }
+  return {
+    title: "Today's Thrift Haul",
+    itemCount: summary.itemCount,
+    totalPaid: pairs > 0 ? round2(paid) : null,
+    resaleValue: pairs > 0 ? round2(resale) : null,
+    netProfit: pairs > 0 ? round2(resale - paid) : null,
+    bestFlip: best && best.profit > 0 ? best : null,
+    partial: skipped,
+    site: 'swiftscan.store',
+  };
+}
+
+export function formatHaulCardText(card: HaulCard): string {
+  const money = (v: number | null, missing: string) => (v == null ? missing : formatUsd(v));
+  const lines = [
+    card.title,
+    'SwiftScan',
+    '',
+    `Items scanned: ${card.itemCount}`,
+    `Total paid: ${money(card.totalPaid, 'add what you paid')}`,
+    `Est. resale value: ${money(card.resaleValue, 'unknown')}`,
+    `Est. net profit: ${money(card.netProfit, 'unknown')}`,
+  ];
+  if (card.bestFlip) lines.push(`Best flip: ${card.bestFlip.name} (${formatUsd(card.bestFlip.profit)})`);
+  if (card.partial) lines.push('Items missing a paid price or a resale estimate are left out of the money totals.');
+  lines.push('', card.site);
+  return lines.join('\n');
+}
+
 /** Free accounts can try yard sale until the same daily scan limit a normal scan uses. */
 export function yardSaleScanGate(usage: { isPro?: boolean; exhausted?: boolean } | null | undefined): 'scan' | 'upgrade' {
   if (!usage || usage.isPro) return 'scan';
