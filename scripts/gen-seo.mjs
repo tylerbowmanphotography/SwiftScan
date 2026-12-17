@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { SKIMLINKS_SNIPPET } from "./skimlinksSnippet.js";
-import { amazonPresets, calculatorScript, quoteMarketplace } from "./resellerFees.mjs";
+import { amazonPresets, calculatorScript, quoteLines, quoteMarketplace } from "./resellerFees.mjs";
 
 const SITE = "https://www.swiftscan.store";
 const APP_STORE = "https://apps.apple.com/app/id6823987573";
@@ -157,6 +157,63 @@ export const RESELLER_TOOLS = [
       { name: "Compare net profit", text: "Read the estimated fee, payout, and net profit for eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon. The highest net is called out under the list." },
     ],
   },
+  {
+    slug: "depop-fee-calculator",
+    mode: "depop",
+    extra: "depop",
+    name: "Depop fee calculator",
+    title: "Depop Fee Calculator | US Seller Fees and Net Profit | SwiftScan",
+    description: "Estimate US Depop fees: no selling fee, 3.3% + $0.45 Depop Payments, and optional Boosted Listings at 8% or 12%. See net profit, ROI, margin, and a buy verdict.",
+    h1: "Depop fee calculator",
+    lead: "US sellers pay no Depop selling fee. Depop Payments is 3.3% + $0.45 of the item price plus shipping. Add the optional Boosted Listings fee only when the sale came from a boost. The math runs in your browser.",
+    showShip: true,
+    paidLabel: "Shipping and supplies you pay",
+    exampleNote: "Example for a $40 item, $8 shipping charged to the buyer, and a $12 cost. Boost is off. Shipping and supplies you pay are $0.",
+    pitch: true,
+    faqs: [
+      { q: "What fee does a US Depop seller pay?", a: "There is no Depop selling fee for US sellers. Depop Payments charges 3.3% + $0.45 on the item price plus shipping and any sales tax. This calculator uses the item price and the shipping you type, and leaves sales tax out." },
+      { q: "How do Boosted Listings change the fee?", a: "Boost is optional and is charged only when a boosted listing sells. Listings boosted before March 23, 2026 stay at 8%. New boosts from that date are 12%. Depop applies the boost to the item price, and also to shipping when you did not use a Depop shipping label. Check that box when you bought the label yourself." },
+      { q: "What do ROI, profit margin, and the verdict mean?", a: "ROI is net profit divided by what you paid for the item. Profit margin is net profit divided by the item price plus shipping the buyer pays. Buy means about 50% ROI or better after fees. Negotiate means you still profit, but under 50%. Pass means no profit. Max buy is the most you can pay and still land on Buy." },
+    ],
+  },
+  {
+    slug: "whatnot-fee-calculator",
+    mode: "whatnot",
+    extra: "whatnot",
+    name: "Whatnot fee calculator",
+    title: "Whatnot Fee Calculator | Commission, Profit, and ROI | SwiftScan",
+    description: "Estimate US Whatnot fees: 8% commission (or your category rate) plus 2.9% + $0.30 processing. See net profit, ROI, margin, and a buy verdict.",
+    h1: "Whatnot fee calculator",
+    lead: "Whatnot commission is on the item price. The standard tier is 8% for most categories and 4% for Coins. Payment processing is a separate 2.9% + $0.30 on the item plus shipping. Pick a category or type your own commission. The math runs in your browser.",
+    showShip: true,
+    paidLabel: "Shipping and supplies you pay",
+    exampleNote: "Example for a $40 item, $8 shipping charged to the buyer, and a $12 cost, at the 8% standard commission. Shipping and supplies you pay are $0.",
+    pitch: true,
+    faqs: [
+      { q: "What does Whatnot charge US sellers?", a: "Commission is a percent of the item price only. At the standard sales tier it is 8% for Sports, TCG, Fashion, Other Collectibles, and Other, and 4% for Coins. Payment processing is 2.9% + $0.30 of the total the buyer pays, including shipping and tax. This calculator includes the shipping you type and leaves tax out." },
+      { q: "How do I use a different category or tier?", a: "Choose Coins for the 4% standard rate, or choose Custom and type the commission from your Whatnot rate card. Higher four-week sales tiers lower the commission. Processing stays 2.9% + $0.30 either way." },
+      { q: "What do ROI, profit margin, and the verdict mean?", a: "ROI is net profit divided by what you paid for the item. Profit margin is net profit divided by the item price plus shipping the buyer pays. Buy means about 50% ROI or better after fees. Negotiate means you still profit, but under 50%. Pass means no profit. Max buy is the most you can pay and still land on Buy." },
+    ],
+  },
+  {
+    slug: "etsy-fee-calculator",
+    mode: "etsy",
+    extra: "etsy",
+    name: "Etsy fee calculator",
+    title: "Etsy Fee Calculator | Listing, Transaction, and Ads Fees | SwiftScan",
+    description: "Estimate US Etsy fees: a $0.20 listing fee, 6.5% transaction fee, 3% + $0.25 processing, and optional 15% or 12% Offsite Ads. See net profit, ROI, and a buy verdict.",
+    h1: "Etsy fee calculator",
+    lead: "A US Etsy sale in this estimate includes one $0.20 listing fee, a 6.5% transaction fee on the item price plus shipping, and Etsy Payments at 3% + $0.25. Turn on Offsite Ads only when Etsy attributed the order to an offsite ad. The math runs in your browser.",
+    showShip: true,
+    paidLabel: "Shipping and supplies you pay",
+    exampleNote: "Example for a $40 item, $8 shipping charged to the buyer, and a $12 cost. Offsite Ads are off. Shipping and supplies you pay are $0.",
+    pitch: true,
+    faqs: [
+      { q: "Which Etsy fees are included?", a: "One $0.20 listing fee, a 6.5% transaction fee on the item price plus the shipping you charge, and the US Etsy Payments fee of 3% + $0.25 on that same amount. Sales tax and gift wrap are not included. If you charge for gift wrap, add it to the sale price. Etsy also charges $0.20 when you first publish a listing." },
+      { q: "When should I turn on Offsite Ads?", a: "Only for an order Etsy attributes to an offsite ad. The fee is 15% while your shop has made less than $10,000 USD in a 365-day period, then 12%, and at that point it is required. It applies to the item price plus shipping and is capped at $100 on one order. Leave it off for a normal sale." },
+      { q: "What do ROI, profit margin, and the verdict mean?", a: "ROI is net profit divided by what you paid for the item. Profit margin is net profit divided by the item price plus shipping the buyer pays. Buy means about 50% ROI or better after fees. Negotiate means you still profit, but under 50%. Pass means no profit. Max buy is the most you can pay and still land on Buy." },
+    ],
+  },
 ];
 
 export function adsenseIds(env = process.env) {
@@ -172,26 +229,57 @@ function jsonLd(data) {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
-function moneyText(n) {
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
-}
-
 function exampleQuotes(tool) {
-  const input = { sale: 40, buyerShipping: tool.showShip ? 8 : 0, itemCost: 12, sellerShipping: 0, amazonPreset: "general", localPickup: false };
+  const input = {
+    sale: 40,
+    buyerShipping: tool.showShip ? 8 : 0,
+    itemCost: 12,
+    sellerShipping: 0,
+    amazonPreset: "general",
+    localPickup: false,
+    boostRate: 0,
+    ownLabel: false,
+    commissionPct: 8,
+    offsitePct: 0,
+  };
   const ids = tool.mode === "compare" ? ["ebay", "poshmark", "mercari", "facebook", "amazon"] : [tool.mode];
   return ids.map((id) => quoteMarketplace(id, input));
+}
+
+function resultCards(quotes) {
+  return quotes
+    .map((row) => {
+      const lines = quoteLines(row)
+        .map((item) => `<p class="${item.tone ? `stat ${item.tone}` : "stat"}"><b>${esc(item.label)}</b> ${esc(item.value)}</p>`)
+        .join("");
+      return `<div class="deal"><b>${esc(row.name)}</b>${lines}</div>`;
+    })
+    .join("\n");
+}
+
+function extraFields(tool) {
+  if (tool.extra === "depop") {
+    return `<label for="boost">Boosted Listings<select id="boost" name="boost"><option value="0" selected>No boost</option><option value="8">8% (boosted before March 23, 2026)</option><option value="12">12% (new boosts from March 23, 2026)</option></select></label>
+<label class="check" for="ownlabel"><input id="ownlabel" name="ownlabel" type="checkbox"> I shipped on my own label (count shipping in the boost fee)</label>`;
+  }
+  if (tool.extra === "whatnot") {
+    return `<label for="category">Commission category<select id="category" name="category"><option value="8" selected>Most categories, standard tier (8%)</option><option value="4">Coins, standard tier (4%)</option><option value="custom">Custom commission</option></select></label>
+<label for="commission">Custom commission %<input id="commission" name="commission" type="number" min="0" max="100" step="0.01" inputmode="decimal" value="8"></label>`;
+  }
+  if (tool.extra === "etsy") {
+    return `<label for="offsite">Offsite Ads<select id="offsite" name="offsite"><option value="0" selected>Not an Offsite Ads order</option><option value="15">Offsite Ads 15% (under $10,000 in sales)</option><option value="12">Offsite Ads 12% ($10,000 or more in sales)</option></select></label>`;
+  }
+  return "";
 }
 
 export function toolPage(tool, opts = {}) {
   const ads = opts.adsense || { client: "", slot: "" };
   const url = `${SITE}/tools/${tool.slug}`;
   const quotes = exampleQuotes(tool);
-  const exampleNote = tool.showShip
+  const exampleNote = tool.exampleNote || (tool.showShip
     ? "Example for a $40 item, $8 shipping charged to the buyer, and a $12 cost. Shipping you pay is $0."
-    : "Example for a $40 item that cost you $12. Poshmark's fee uses the item price. The buyer pays the label.";
-  const rows = quotes
-    .map((row) => `<div class="deal"><b>${esc(row.name)}</b><p class="stat"><b>Estimated fee</b> ${esc(moneyText(row.fee))}</p><p class="stat"><b>You receive</b> ${esc(moneyText(row.receive))}</p><p class="stat"><b>Net profit</b> ${row.net == null ? "Add what you paid to see profit" : esc(moneyText(row.net))}</p></div>`)
-    .join("\n");
+    : "Example for a $40 item that cost you $12. Poshmark's fee uses the item price. The buyer pays the label.");
+  const rows = resultCards(quotes);
   const others = RESELLER_TOOLS.filter((t) => t.slug !== tool.slug)
     .map((t) => `<a href="/tools/${t.slug}">${esc(t.name)}</a>`)
     .join(" · ");
@@ -233,6 +321,10 @@ export function toolPage(tool, opts = {}) {
   const amazonOptions = amazonPresets().map((p) => `<option value="${esc(p.id)}"${p.id === "general" ? " selected" : ""}>${esc(p.label)}</option>`).join("");
   const shipField = tool.showShip
     ? `<label for="ship">Shipping you charge the buyer<input id="ship" name="ship" type="number" min="0" step="0.01" inputmode="decimal" value="8"></label>`
+    : "";
+  const paidLabel = tool.paidLabel || "Shipping you pay";
+  const pitch = tool.pitch
+    ? `<p>Scan an item free on <a href="/?scan=1">swiftscan.store</a>. Go Pro when you want unlimited scans, or use this same fee math in the iPhone app.</p>`
     : "";
   const compareFields = tool.compare
     ? `<label for="amazon">Amazon fee preset<select id="amazon" name="amazon">${amazonOptions}</select></label>
@@ -283,6 +375,7 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px}
 label.check input{width:auto}
 .deal{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
 .stat{margin:6px 0}
+.verdict-buy{color:#047857}.verdict-negotiate{color:#b45309}.verdict-pass{color:#be123c}
 .cta{display:inline-block;margin:6px 8px 0 0;padding:12px 16px;border-radius:12px;background:#db2777;color:#fff;font-weight:800;text-decoration:none}
 .ghost{background:transparent;color:var(--brand);border:2px solid #db2777}
 :focus-visible{outline:2px solid #db2777;outline-offset:2px}
@@ -295,7 +388,8 @@ label.check input{width:auto}
 <label for="sale">Sale price<input id="sale" name="sale" type="number" min="0" step="0.01" inputmode="decimal" value="40" required></label>
 ${shipField}
 <label for="cost">What you paid for the item<input id="cost" name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="12"></label>
-<label for="label">Shipping you pay<input id="label" name="label" type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>
+<label for="label">${esc(paidLabel)}<input id="label" name="label" type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>
+${extraFields(tool)}
 ${compareFields}
 </form>
 <h2>Estimated payout</h2>
@@ -306,10 +400,11 @@ ${rows}
 ${adsUnit}
 <p class="note">These are estimates from published US seller fees as of December 2026, not a quote from the marketplace. Category rates, sales tax, ads, and store plans can change what you pay.</p>
 <p><a class="cta" href="/?scan=1">Scan an item on SwiftScan</a><a class="cta ghost" href="${APP_STORE}">Get the iPhone app</a></p>
+${pitch}
 ${howToHtml}
 <h2>Questions</h2>
 ${tool.faqs.map((f) => `<h3>${esc(f.q)}</h3><p>${esc(f.a)}</p>`).join("\n")}
-<h2>More calculators</h2>
+<h2 id="related-tools">More calculators</h2>
 <p>${others}</p>
 </main>
 <script>${calculatorScript()}</script>

@@ -13,6 +13,9 @@ export type FlipPlatform =
   | 'facebook_local'
   | 'facebook_shipped'
   | 'amazon'
+  | 'depop'
+  | 'whatnot'
+  | 'etsy'
   | 'custom';
 
 export interface PlatformPreset {
@@ -23,6 +26,8 @@ export interface PlatformPreset {
   feePct: number;
   /** Flat fee added after the percent. eBay's $0.30 per order. */
   flatFee: number;
+  /** Full sentence shown instead of the generic percent line. */
+  hint?: string;
 }
 
 export const FLIP_PLATFORMS: PlatformPreset[] = [
@@ -32,6 +37,9 @@ export const FLIP_PLATFORMS: PlatformPreset[] = [
   { id: 'facebook_local', label: 'FB Marketplace Local', shortLabel: 'FB Local', feePct: 0, flatFee: 0 },
   { id: 'facebook_shipped', label: 'FB Marketplace Shipped', shortLabel: 'FB Ship', feePct: 10, flatFee: 0 },
   { id: 'amazon', label: 'Amazon', shortLabel: 'Amazon', feePct: 15, flatFee: 0 },
+  { id: 'depop', label: 'Depop', shortLabel: 'Depop', feePct: 3.3, flatFee: 0.45, hint: 'Depop Payments is 3.3% + $0.45 of the resale price. Boosted Listings are not included. Shipping you pay comes off after that.' },
+  { id: 'whatnot', label: 'Whatnot', shortLabel: 'Whatnot', feePct: 10.9, flatFee: 0.3, hint: 'Whatnot is an 8% commission plus 2.9% + $0.30 payment processing, both on the resale price. A lower category rate is not included. Shipping you pay comes off after that.' },
+  { id: 'etsy', label: 'Etsy', shortLabel: 'Etsy', feePct: 9.5, flatFee: 0.45, hint: 'Etsy is 6.5% plus 3% + $0.45 for the listing and payment fee, on the resale price. Offsite Ads are not included. Shipping you pay comes off after that.' },
   { id: 'custom', label: 'Custom %', shortLabel: 'Custom', feePct: 0, flatFee: 0 },
 ];
 

@@ -40,6 +40,7 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px}
 label.check input{width:auto}
 .deal{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
 .stat{margin:6px 0}
+.verdict-buy{color:#047857}.verdict-negotiate{color:#b45309}.verdict-pass{color:#be123c}
 .cta{display:inline-block;margin:6px 8px 0 0;padding:12px 16px;border-radius:12px;background:#db2777;color:#fff;font-weight:800;text-decoration:none}
 .ghost{background:transparent;color:var(--brand);border:2px solid #db2777}
 :focus-visible{outline:2px solid #db2777;outline-offset:2px}
@@ -54,6 +55,7 @@ label.check input{width:auto}
 <label for="cost">What you paid for the item<input id="cost" name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="12"></label>
 <label for="label">Shipping you pay<input id="label" name="label" type="number" min="0" step="0.01" inputmode="decimal" value="0"></label>
 
+
 </form>
 <h2>Estimated payout</h2>
 <p class="note">Example for a $40 item that cost you $12. Poshmark's fee uses the item price. The buyer pays the label. Change the numbers and the estimate updates on this page.</p>
@@ -64,12 +66,13 @@ label.check input{width:auto}
 <p class="note">These are estimates from published US seller fees as of December 2026, not a quote from the marketplace. Category rates, sales tax, ads, and store plans can change what you pay.</p>
 <p><a class="cta" href="/?scan=1">Scan an item on SwiftScan</a><a class="cta ghost" href="https://apps.apple.com/app/id6823987573">Get the iPhone app</a></p>
 
+
 <h2>Questions</h2>
 <h3>What is the Poshmark seller fee?</h3><p>On a US sale under $15, Poshmark charges $2.95. At $15 and above, Poshmark charges 20% of the item price. There is no separate listing fee in this estimate.</p>
 <h3>Does the seller pay for Poshmark shipping?</h3><p>The buyer pays Poshmark's prepaid label. This calculator does not add that label to your fee or to the money you receive. If you offer a shipping discount you pay yourself, enter it as shipping you pay.</p>
 <h3>Can the fee be more than the sale price?</h3><p>Yes. A sale under $15 still costs $2.95, so a very low price can net less than zero. The calculator shows that instead of hiding it.</p>
-<h2>More calculators</h2>
-<p><a href="/tools/ebay-fee-calculator">eBay fee calculator</a> · <a href="/tools/mercari-fee-calculator">Mercari fee calculator</a> · <a href="/tools/reseller-profit-calculator">Reseller profit calculator</a></p>
+<h2 id="related-tools">More calculators</h2>
+<p><a href="/tools/ebay-fee-calculator">eBay fee calculator</a> · <a href="/tools/mercari-fee-calculator">Mercari fee calculator</a> · <a href="/tools/reseller-profit-calculator">Reseller profit calculator</a> · <a href="/tools/depop-fee-calculator">Depop fee calculator</a> · <a href="/tools/whatnot-fee-calculator">Whatnot fee calculator</a> · <a href="/tools/etsy-fee-calculator">Etsy fee calculator</a></p>
 </main>
 <script>function roundMoney(n) {
   const v = typeof n === "number" ? n : Number(n);
@@ -81,6 +84,38 @@ function clampMoney(n) {
   if (v < 0) return 0;
   if (v > 10000000) return 10000000;
   return v;
+}
+function asPercent(raw, fallback) {
+  if (raw == null || raw === "" || raw === true) return fallback;
+  if (raw === false) return 0;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  if (n > 100) return 100;
+  return Math.round(n * 100) / 100;
+}
+function formatUsd(n) {
+  return roundMoney(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
+}
+function formatPct(n) {
+  return (Math.round(n * 10) / 10).toFixed(1) + "%";
+}
+function floorMoney(n) {
+  return Math.floor((n + 1e-8) * 100) / 100;
+}
+function withOutcome(row, cost, sellerShipping) {
+  const net = cost == null ? null : roundMoney(row.receive - cost - sellerShipping);
+  const roi = net == null || cost == null || !(cost > 0) ? null : Math.round((net / cost) * 1000) / 10;
+  const margin = net == null || !(row.revenue > 0) ? null : Math.round((net / row.revenue) * 1000) / 10;
+  let verdict = null;
+  if (net != null && cost != null) {
+    if (!(net > 0)) verdict = "pass";
+    else if (!(cost > 0)) verdict = "buy";
+    else if (roi != null && roi + 1e-9 >= 50) verdict = "buy";
+    else verdict = "negotiate";
+  }
+  const pocket = roundMoney(row.receive - sellerShipping);
+  const maxBuy = pocket <= 0 ? null : floorMoney(pocket / 1.5) || null;
+  return { ...row, net, roi, margin, verdict, maxBuy, detail: true };
 }
 function amazonPresets() {
   return [
@@ -124,6 +159,68 @@ function amazonFee(itemPrice, buyerShipping, presetId) {
   const extras = basis > 0 ? preset.closing + preset.perItem : 0;
   return { fee: roundMoney(percentFee + extras), basis, percentFee: roundMoney(percentFee), preset };
 }
+function depopFee(itemPrice, buyerShipping, boostRate, ownLabel) {
+  const price = clampMoney(itemPrice);
+  const ship = clampMoney(buyerShipping);
+  const basis = roundMoney(price + ship);
+  const boostPct = asPercent(boostRate, 8);
+  if (price <= 0) {
+    return { fee: 0, basis: 0, sellingFee: 0, processingFee: 0, boostFee: 0, boostPct, ownLabel: !!ownLabel };
+  }
+  const sellingFee = 0;
+  const processingFee = roundMoney(basis * 0.033 + 0.45);
+  const boostBasis = ownLabel ? basis : price;
+  const boostFee = boostPct > 0 ? roundMoney(boostBasis * (boostPct / 100)) : 0;
+  return {
+    fee: roundMoney(sellingFee + processingFee + boostFee),
+    basis,
+    sellingFee,
+    processingFee,
+    boostFee,
+    boostPct,
+    ownLabel: !!ownLabel,
+  };
+}
+function whatnotFee(itemPrice, buyerShipping, commissionPct) {
+  const price = clampMoney(itemPrice);
+  const ship = clampMoney(buyerShipping);
+  const basis = roundMoney(price + ship);
+  const commission = asPercent(commissionPct == null ? 8 : commissionPct, 8);
+  if (price <= 0) {
+    return { fee: 0, basis: 0, commissionFee: 0, processingFee: 0, commissionPct: commission };
+  }
+  const commissionFee = roundMoney(price * (commission / 100));
+  const processingFee = roundMoney(basis * 0.029 + 0.3);
+  return {
+    fee: roundMoney(commissionFee + processingFee),
+    basis,
+    commissionFee,
+    processingFee,
+    commissionPct: commission,
+  };
+}
+function etsyFee(itemPrice, buyerShipping, offsitePct) {
+  const price = clampMoney(itemPrice);
+  const ship = clampMoney(buyerShipping);
+  const basis = roundMoney(price + ship);
+  const offsite = asPercent(offsitePct == null ? 0 : offsitePct, 0);
+  if (price <= 0) {
+    return { fee: 0, basis: 0, listingFee: 0, transactionFee: 0, processingFee: 0, offsiteFee: 0, offsitePct: offsite };
+  }
+  const listingFee = 0.2;
+  const transactionFee = roundMoney(basis * 0.065);
+  const processingFee = roundMoney(basis * 0.03 + 0.25);
+  const offsiteFee = offsite > 0 ? roundMoney(Math.min(100, basis * (offsite / 100))) : 0;
+  return {
+    fee: roundMoney(listingFee + transactionFee + processingFee + offsiteFee),
+    basis,
+    listingFee,
+    transactionFee,
+    processingFee,
+    offsiteFee,
+    offsitePct: offsite,
+  };
+}
 function quoteMarketplace(id, input) {
   const sale = clampMoney(input.sale);
   const buyerShipping = clampMoney(input.buyerShipping);
@@ -132,6 +229,7 @@ function quoteMarketplace(id, input) {
   let fee = 0;
   let collectShipping = true;
   let name = id;
+  let breakdown = null;
   if (id === "ebay") {
     name = "eBay";
     fee = ebayFee(sale, buyerShipping).fee;
@@ -150,14 +248,66 @@ function quoteMarketplace(id, input) {
   } else if (id === "amazon") {
     name = "Amazon";
     fee = amazonFee(sale, buyerShipping, input.amazonPreset).fee;
+  } else if (id === "depop") {
+    name = "Depop";
+    const parts = depopFee(sale, buyerShipping, input.boostRate, !!input.ownLabel);
+    fee = parts.fee;
+    breakdown = [
+      { label: "Selling fee", amount: parts.sellingFee },
+      { label: "Depop Payments", amount: parts.processingFee },
+      { label: "Boosted Listings", amount: parts.boostFee },
+    ];
+  } else if (id === "whatnot") {
+    name = "Whatnot";
+    const parts = whatnotFee(sale, buyerShipping, input.commissionPct);
+    fee = parts.fee;
+    breakdown = [
+      { label: "Commission", amount: parts.commissionFee },
+      { label: "Payment processing", amount: parts.processingFee },
+    ];
+  } else if (id === "etsy") {
+    name = "Etsy";
+    const parts = etsyFee(sale, buyerShipping, input.offsitePct);
+    fee = parts.fee;
+    breakdown = [
+      { label: "Listing fee", amount: parts.listingFee },
+      { label: "Transaction fee", amount: parts.transactionFee },
+      { label: "Payment processing", amount: parts.processingFee },
+      { label: "Offsite Ads", amount: parts.offsiteFee },
+    ];
   }
   const revenue = roundMoney(sale + (collectShipping ? buyerShipping : 0));
   const receive = roundMoney(revenue - fee);
+  const base = { id, name, fee, revenue, receive, breakdown };
+  if (breakdown) return withOutcome(base, cost, sellerShipping);
   const net = cost == null ? null : roundMoney(receive - cost - sellerShipping);
-  return { id, name, fee, revenue, receive, net };
+  return { ...base, net };
 }
 function quoteAll(input) {
   return ["ebay", "poshmark", "mercari", "facebook", "amazon"].map((id) => quoteMarketplace(id, input));
+}
+function quoteLines(row) {
+  const verdictLabel = { buy: "Buy", negotiate: "Negotiate", pass: "Pass" };
+  const lines = [];
+  if (row.breakdown) {
+    row.breakdown.forEach((part) => lines.push({ label: part.label, value: formatUsd(part.amount) }));
+    lines.push({ label: "Total fees", value: formatUsd(row.fee) });
+  } else {
+    lines.push({ label: "Estimated fee", value: formatUsd(row.fee) });
+  }
+  lines.push({ label: "You receive", value: formatUsd(row.receive) });
+  lines.push({ label: "Net profit", value: row.net == null ? "Add what you paid to see profit" : formatUsd(row.net) });
+  if (row.detail) {
+    lines.push({ label: "ROI", value: row.roi == null ? "Add what you paid" : formatPct(row.roi) });
+    lines.push({ label: "Profit margin", value: row.margin == null ? "Add what you paid" : formatPct(row.margin) });
+    lines.push({
+      label: "Verdict",
+      value: row.verdict ? verdictLabel[row.verdict] || row.verdict : "Add what you paid",
+      tone: row.verdict ? "verdict-" + row.verdict : "",
+    });
+    lines.push({ label: "Max buy price", value: row.maxBuy == null ? "No price keeps a 50% ROI" : formatUsd(row.maxBuy) });
+  }
+  return lines;
 }
 function bootResellerCalculator() {
   var root = document.getElementById("result");
@@ -174,9 +324,9 @@ function bootResellerCalculator() {
   function money(n) {
     return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
   }
-  function line(parent, label, value) {
+  function line(parent, label, value, tone) {
     var row = document.createElement("p");
-    row.className = "stat";
+    row.className = tone ? "stat " + tone : "stat";
     var b = document.createElement("b");
     b.textContent = label;
     row.appendChild(b);
@@ -193,9 +343,9 @@ function bootResellerCalculator() {
       var title = document.createElement("b");
       title.textContent = row.name;
       card.appendChild(title);
-      line(card, "Estimated fee", money(row.fee));
-      line(card, "You receive", money(row.receive));
-      line(card, "Net profit", row.net == null ? "Add what you paid to see profit" : money(row.net));
+      quoteLines(row).forEach(function (item) {
+        line(card, item.label, item.value, item.tone);
+      });
       root.appendChild(card);
       if (row.net != null && (best == null || row.net > best.net)) best = row;
     });
@@ -214,7 +364,23 @@ function bootResellerCalculator() {
       root.appendChild(small);
     }
   }
+  function readCommission() {
+    var sel = document.getElementById("category");
+    if (!sel) return null;
+    if (sel.value === "custom") return readField("commission", 8);
+    var n = Number(sel.value);
+    return Number.isFinite(n) ? n : 8;
+  }
+  function syncExtras() {
+    var category = document.getElementById("category");
+    var commission = document.getElementById("commission");
+    if (category && commission && commission.parentElement) commission.parentElement.hidden = category.value !== "custom";
+    var boost = document.getElementById("boost");
+    var own = document.getElementById("ownlabel");
+    if (boost && own && own.parentElement) own.parentElement.hidden = !boost.value || boost.value === "0";
+  }
   function run() {
+    syncExtras();
     var input = {
       sale: readField("sale", 0),
       buyerShipping: readField("ship", 0),
@@ -222,13 +388,20 @@ function bootResellerCalculator() {
       itemCost: readField("cost", null),
       localPickup: !!(document.getElementById("local") && document.getElementById("local").checked),
       amazonPreset: (document.getElementById("amazon") && document.getElementById("amazon").value) || "general",
+      boostRate: document.getElementById("boost") ? document.getElementById("boost").value : 0,
+      ownLabel: !!(document.getElementById("ownlabel") && document.getElementById("ownlabel").checked),
+      commissionPct: readCommission(),
+      offsitePct: document.getElementById("offsite") ? document.getElementById("offsite").value : 0,
     };
     var ids = mode === "compare" ? ["ebay", "poshmark", "mercari", "facebook", "amazon"] : [mode];
     var rows = ids.map(function (id) { return quoteMarketplace(id, input); });
     paint(rows, "Estimates from published US seller fees. Confirm the current fee on the marketplace before you list.");
   }
   var form = document.getElementById("calc");
-  if (form) form.addEventListener("input", run);
+  if (form) {
+    form.addEventListener("input", run);
+    form.addEventListener("change", run);
+  }
   run();
 }
 bootResellerCalculator();</script>

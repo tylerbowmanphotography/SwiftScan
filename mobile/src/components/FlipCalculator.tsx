@@ -141,7 +141,7 @@ export function FlipCalculator({
         <Field label="Custom fee %" value={customPct} placeholder="0" placeholderColor={colors.textFaint} accessibilityLabel={`Custom fee percent for ${productName}`} onChange={(v) => { setCustomPct(v); push({ buy, resale, shipping, platform, customPct: v }); }} styles={styles} />
       ) : null}
 
-      <Text style={styles.hint}>{`${feeHint} of the resale price, then shipping.`}</Text>
+      <Text style={styles.hint}>{preset.hint || `${feeHint} of the resale price, then shipping.`}</Text>
 
       <View style={styles.stats}>
         <Stat label="Platform fees" value={quote.fees == null ? '—' : `$${quote.fees.toFixed(2)}`} styles={styles} />
