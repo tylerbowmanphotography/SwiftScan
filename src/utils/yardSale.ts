@@ -1,0 +1,257 @@
+/**
+ * Yard sale list: many scans in one local list, with the fair price taken from
+ * each scan's existing price check (goodPrice only). No network and no model calls.
+ * A missing fair price stays unknown and is left out of totals. Nothing is invented.
+ * (A copy lives in mobile/src/lib/yardSale.ts; keep the two in sync.)
+ */
+import type { ProductScanResult } from '../types';
+import { formatUsd } from './money';
+import { readPrice } from './prices';
+
+export interface YardSaleItem {
+  id: string;
+  productName: string;
+  brand?: string;
+  /** Fair resale price from the scan's good-deal estimate. Omitted when that scan had no price. */
+  fairPrice?: number;
+  quantity: number;
+  /** What the seller is asking. Omitted until they type one. Never filled in for them. */
+  askingPrice?: number;
+  addedAt: number;
+}
+
+export interface YardSaleLine extends YardSaleItem {
+  /** fairPrice × quantity, or null when the fair price is unknown. */
+  lineFair: number | null;
+  /** askingPrice × quantity, or null when no asking price was entered. */
+  lineAsking: number | null;
+}
+
+export interface YardSaleSummary {
+  /** Physical items: the sum of quantities. */
+  itemCount: number;
+  rowCount: number;
+  /** Sum of known fair prices × quantity. Null when nothing on the list has a fair price. */
+  fairTotal: number | null;
+  /** Sum of entered asking prices × quantity. Null when nobody has entered an asking price. */
+  askingTotal: number | null;
+  /** Quantities whose fair price is unknown. */
+  unknownCount: number;
+  pricedCount: number;
+  items: YardSaleLine[];
+}
+
+export const MAX_YARD_ITEMS = 80;
+export const MAX_YARD_QTY = 99;
+export const YARD_SALE_STORAGE_KEY = 'swiftscan:yardsale:v1';
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export function yardSaleItemId(productName: string): string {
+  return productName.trim().toLowerCase().slice(0, 120);
+}
+
+function clampQty(n: unknown): number {
+  const v = typeof n === 'number' ? n : typeof n === 'string' && n.trim() ? Number(n) : NaN;
+  if (!Number.isFinite(v)) return 1;
+  const whole = Math.round(v);
+  if (whole < 1) return 1;
+  if (whole > MAX_YARD_QTY) return MAX_YARD_QTY;
+  return whole;
+}
+
+/** Fair price is only the scan's good-deal estimate. MSRP, store prices, and guesses are not used. */
+export function yardSaleItemFromScan(result: ProductScanResult, now = Date.now()): YardSaleItem | null {
+  const productName = result.productName?.trim();
+  if (!productName) return null;
+  const fair = readPrice(result.goodPrice);
+  return {
+    id: yardSaleItemId(productName),
+    productName,
+    brand: result.brand?.trim() || undefined,
+    ...(fair != null ? { fairPrice: fair } : {}),
+    quantity: 1,
+    addedAt: now,
+  };
+}
+
+/**
+ * Adds a scanned item. The same product name increases quantity instead of creating a second row.
+ * A later scan with no fair price does not wipe a fair price we already have.
+ */
+export function addYardSaleItem(list: YardSaleItem[], item: YardSaleItem): YardSaleItem[] {
+  if (!item.id || !item.productName.trim()) return list;
+  const existing = list.find((row) => row.id === item.id);
+  const merged: YardSaleItem = existing
+    ? {
+        ...existing,
+        productName: item.productName.trim(),
+        brand: item.brand || existing.brand,
+        ...(item.fairPrice != null || existing.fairPrice != null
+          ? { fairPrice: item.fairPrice ?? existing.fairPrice }
+          : {}),
+        quantity: clampQty(existing.quantity + clampQty(item.quantity)),
+        ...(existing.askingPrice != null ? { askingPrice: existing.askingPrice } : {}),
+        addedAt: item.addedAt,
+      }
+    : {
+        ...item,
+        productName: item.productName.trim(),
+        quantity: clampQty(item.quantity),
+        ...(item.fairPrice != null ? { fairPrice: item.fairPrice } : {}),
+        ...(item.askingPrice != null ? { askingPrice: item.askingPrice } : {}),
+      };
+  return [merged, ...list.filter((row) => row.id !== item.id)].slice(0, MAX_YARD_ITEMS);
+}
+
+export function updateYardQuantity(list: YardSaleItem[], id: string, quantity: number): YardSaleItem[] {
+  const qty = clampQty(quantity);
+  return list.map((item) => (item.id === id ? { ...item, quantity: qty } : item));
+}
+
+export function updateYardAsking(list: YardSaleItem[], id: string, askingPrice?: number): YardSaleItem[] {
+  const clean = readPrice(askingPrice);
+  return list.map((item) => {
+    if (item.id !== id) return item;
+    if (clean == null) {
+      const { askingPrice: _drop, ...rest } = item;
+      return rest;
+    }
+    return { ...item, askingPrice: clean };
+  });
+}
+
+export function removeYardSaleItem(list: YardSaleItem[], id: string): YardSaleItem[] {
+  return list.filter((item) => item.id !== id);
+}
+
+export function summarizeYardSale(items: YardSaleItem[]): YardSaleSummary {
+  let itemCount = 0;
+  let fairSum = 0;
+  let fairLines = 0;
+  let askingSum = 0;
+  let askingLines = 0;
+  let unknownCount = 0;
+  let pricedCount = 0;
+
+  const lines: YardSaleLine[] = items.map((item) => {
+    const quantity = clampQty(item.quantity);
+    const fair = readPrice(item.fairPrice);
+    const asking = readPrice(item.askingPrice);
+    itemCount += quantity;
+    const lineFair = fair == null ? null : round2(fair * quantity);
+    const lineAsking = asking == null ? null : round2(asking * quantity);
+    if (lineFair == null) unknownCount += quantity;
+    else {
+      pricedCount += quantity;
+      fairSum += lineFair;
+      fairLines++;
+    }
+    if (lineAsking != null) {
+      askingSum += lineAsking;
+      askingLines++;
+    }
+    return {
+      ...item,
+      quantity,
+      ...(fair != null ? { fairPrice: fair } : { fairPrice: undefined }),
+      ...(asking != null ? { askingPrice: asking } : { askingPrice: undefined }),
+      lineFair,
+      lineAsking,
+    };
+  });
+
+  return {
+    itemCount,
+    rowCount: items.length,
+    fairTotal: fairLines > 0 ? round2(fairSum) : null,
+    askingTotal: askingLines > 0 ? round2(askingSum) : null,
+    unknownCount,
+    pricedCount,
+    items: lines,
+  };
+}
+
+export function parseYardSaleItems(raw: string | null): YardSaleItem[] {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(parsed)) return [];
+    const valid: YardSaleItem[] = [];
+    for (const row of parsed) {
+      if (!row || typeof row !== 'object' || typeof row.productName !== 'string' || !row.productName.trim()) continue;
+      const fair = readPrice(row.fairPrice);
+      const asking = readPrice(row.askingPrice);
+      valid.push({
+        id: typeof row.id === 'string' && row.id ? row.id : yardSaleItemId(row.productName),
+        productName: row.productName.trim(),
+        brand: typeof row.brand === 'string' && row.brand.trim() ? row.brand.trim() : undefined,
+        ...(fair != null ? { fairPrice: fair } : {}),
+        quantity: clampQty(row.quantity),
+        ...(asking != null ? { askingPrice: asking } : {}),
+        addedAt: typeof row.addedAt === 'number' && Number.isFinite(row.addedAt) ? row.addedAt : 0,
+      });
+      if (valid.length >= MAX_YARD_ITEMS) break;
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+function csvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
+}
+
+function csvMoney(n: number | null): string {
+  return n == null ? '' : n.toFixed(2);
+}
+
+/** Plain text for sharing. Unknown fair prices are the word "unknown", never $0. */
+export function formatYardSaleText(items: YardSaleItem[]): string {
+  const summary = summarizeYardSale(items);
+  const lines = [
+    'SwiftScan yard sale',
+    `${summary.itemCount} ${summary.itemCount === 1 ? 'item' : 'items'}`,
+    summary.fairTotal == null ? 'Fair total: unknown' : `Fair total: ${formatUsd(summary.fairTotal)}`,
+  ];
+  if (summary.unknownCount > 0) {
+    lines.push(
+      `${summary.unknownCount} ${summary.unknownCount === 1 ? 'item has' : 'items have'} no fair price and ${summary.unknownCount === 1 ? 'is' : 'are'} left out of the fair total.`,
+    );
+  }
+  if (summary.askingTotal != null) lines.push(`Asking total: ${formatUsd(summary.askingTotal)}`);
+  lines.push('');
+  for (const row of summary.items) {
+    const qty = row.quantity === 1 ? '' : ` x ${row.quantity}`;
+    const fair = row.fairPrice == null ? 'unknown' : formatUsd(row.fairPrice);
+    const ask = row.askingPrice == null ? '' : `, asking ${formatUsd(row.askingPrice)}`;
+    lines.push(`${row.productName}${qty}: fair ${fair}${ask}`);
+  }
+  return lines.join('\n');
+}
+
+/** Spreadsheet export. Unknown prices are blank cells, not zeros, so a column sum stays honest. */
+export function formatYardSaleCsv(items: YardSaleItem[]): string {
+  const summary = summarizeYardSale(items);
+  const header = 'name,quantity,fair_price,asking_price,line_fair,line_asking';
+  const rows = summary.items.map((row) =>
+    [
+      csvCell(row.productName),
+      String(row.quantity),
+      csvMoney(row.fairPrice ?? null),
+      csvMoney(row.askingPrice ?? null),
+      csvMoney(row.lineFair),
+      csvMoney(row.lineAsking),
+    ].join(','),
+  );
+  return [header, ...rows].join('\n');
+}
+
+/** Free accounts can try yard sale until the same daily scan limit a normal scan uses. */
+export function yardSaleScanGate(usage: { isPro?: boolean; exhausted?: boolean } | null | undefined): 'scan' | 'upgrade' {
+  if (!usage || usage.isPro) return 'scan';
+  if (usage.exhausted) return 'upgrade';
+  return 'scan';
+}

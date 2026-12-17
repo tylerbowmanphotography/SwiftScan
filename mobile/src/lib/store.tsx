@@ -9,6 +9,16 @@ import {
   upsertTripItem,
   type TripItem,
 } from './tripCart';
+import {
+  addYardSaleItem,
+  parseYardSaleItems,
+  removeYardSaleItem,
+  updateYardAsking,
+  updateYardQuantity,
+  yardSaleItemFromScan,
+  YARD_SALE_STORAGE_KEY,
+  type YardSaleItem,
+} from './yardSale';
 import type { ProductScanResult, SavedScanItem } from './types';
 import { syncPriceWidget } from './widgetSync';
 
@@ -25,6 +35,7 @@ interface AppState {
   user: api.AccountUser | null;
   history: SavedScanItem[];
   trip: TripItem[];
+  yard: YardSaleItem[];
   ready: boolean;
   refreshConfig: () => Promise<void>;
   setUsage: (u: api.Usage | undefined) => void;
@@ -37,6 +48,11 @@ interface AppState {
   updateTripShelfPrice: (id: string, shelfPrice?: number) => void;
   removeFromTrip: (id: string) => void;
   clearTrip: () => void;
+  addYardFromScan: (result: ProductScanResult) => void;
+  updateYardQty: (id: string, quantity: number) => void;
+  updateYardAsk: (id: string, askingPrice?: number) => void;
+  removeYardItem: (id: string) => void;
+  clearYard: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -62,6 +78,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [usage, setUsageState] = useState<api.Usage | null>(null);
   const [history, setHistory] = useState<SavedScanItem[]>([]);
   const [trip, setTrip] = useState<TripItem[]>([]);
+  const [yard, setYard] = useState<YardSaleItem[]>([]);
   const [ready, setReady] = useState(false);
   const user = config?.user ?? null;
   const loaded = useRef(false);
@@ -79,9 +96,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const [rawHistory, rawTrip] = await Promise.all([AsyncStorage.getItem(HISTORY_KEY), AsyncStorage.getItem(TRIP_KEY)]);
+        const [rawHistory, rawTrip, rawYard] = await Promise.all([
+          AsyncStorage.getItem(HISTORY_KEY),
+          AsyncStorage.getItem(TRIP_KEY),
+          AsyncStorage.getItem(YARD_SALE_STORAGE_KEY),
+        ]);
         if (rawHistory) setHistory(JSON.parse(rawHistory));
         if (rawTrip) setTrip(parseTripItems(rawTrip));
+        if (rawYard) setYard(parseYardSaleItems(rawYard));
       } catch {}
       loaded.current = true;
       setReady(true);
@@ -104,6 +126,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!loaded.current) return;
     AsyncStorage.setItem(TRIP_KEY, JSON.stringify(trip)).catch(() => {});
   }, [trip]);
+
+  useEffect(() => {
+    if (!loaded.current) return;
+    AsyncStorage.setItem(YARD_SALE_STORAGE_KEY, JSON.stringify(yard)).catch(() => {});
+  }, [yard]);
 
   // Home Screen widget: last price check and today's quota, via the App Group.
   useEffect(() => {
@@ -167,6 +194,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const clearTrip = useCallback(() => setTrip([]), []);
 
+  const addYardFromScan = useCallback((result: ProductScanResult) => {
+    const item = yardSaleItemFromScan(result);
+    if (!item) return;
+    setYard((prev) => addYardSaleItem(prev, item));
+  }, []);
+  const updateYardQty = useCallback((id: string, quantity: number) => {
+    setYard((prev) => updateYardQuantity(prev, id, quantity));
+  }, []);
+  const updateYardAsk = useCallback((id: string, askingPrice?: number) => {
+    setYard((prev) => updateYardAsking(prev, id, askingPrice));
+  }, []);
+  const removeYardItem = useCallback((id: string) => setYard((prev) => removeYardSaleItem(prev, id)), []);
+  const clearYard = useCallback(() => setYard([]), []);
+
   const signOut = useCallback(async () => {
     await api.logout();
     syncedEmail.current = null;
@@ -180,6 +221,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       history,
       trip,
+      yard,
       ready,
       refreshConfig,
       setUsage,
@@ -192,6 +234,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateTripShelfPrice,
       removeFromTrip,
       clearTrip,
+      addYardFromScan,
+      updateYardQty,
+      updateYardAsk,
+      removeYardItem,
+      clearYard,
       signOut,
     }),
     [
@@ -200,6 +247,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       user,
       history,
       trip,
+      yard,
       ready,
       refreshConfig,
       setUsage,
@@ -212,6 +260,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateTripShelfPrice,
       removeFromTrip,
       clearTrip,
+      addYardFromScan,
+      updateYardQty,
+      updateYardAsk,
+      removeYardItem,
+      clearYard,
       signOut,
     ],
   );

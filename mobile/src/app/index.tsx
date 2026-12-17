@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ScanRow } from '../components/ScanRow';
 import { useIap } from '../lib/iap';
 import { useApp } from '../lib/store';
+import { summarizeYardSale } from '../lib/yardSale';
 import { radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
 import { useRunScan } from '../lib/useRunScan';
@@ -20,12 +21,13 @@ const SAMPLES = [
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { history, trip, usage, user, config } = useApp();
+  const { history, trip, yard, usage, user, config } = useApp();
   const { colors, isDark, toggle } = useTheme();
   const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const { run, busy } = useRunScan();
   const iap = useIap();
   const recent = history.slice(0, 5);
+  const yardSummary = summarizeYardSale(yard);
 
   const usageText = usage
     ? usage.isPro
@@ -103,6 +105,14 @@ export default function Home() {
               <Text style={styles.secondaryText}>Shelf / receipt</Text>
             </Pressable>
           </View>
+          <Pressable
+            onPress={() => router.push('/yard')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
+          >
+            <Ionicons name="pricetags-outline" size={18} color={colors.pink600} />
+            <Text style={styles.secondaryText}>Yard sale list</Text>
+          </Pressable>
         </View>
 
         {/* Active Cart Check Shortcut */}
@@ -118,6 +128,27 @@ export default function Home() {
             <View style={{ flex: 1 }}>
               <Text style={styles.tripTitle}>{`Cart Check · ${trip.length} ${trip.length === 1 ? 'item' : 'items'}`}</Text>
               <Text style={styles.tripSub}>Compare your shelf total against estimated online prices</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
+          </Pressable>
+        ) : null}
+
+        {yard.length > 0 ? (
+          <Pressable
+            onPress={() => router.push('/yard')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.tripBanner, pressed && { opacity: 0.85 }]}
+          >
+            <View style={styles.tripIcon}>
+              <Ionicons name="pricetags" size={18} color={colors.pink600} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.tripTitle}>{`Yard sale · ${yardSummary.itemCount} ${yardSummary.itemCount === 1 ? 'item' : 'items'}`}</Text>
+              <Text style={styles.tripSub}>
+                {yardSummary.fairTotal == null
+                  ? 'Fair total unknown'
+                  : `Fair total $${yardSummary.fairTotal.toFixed(2)}${yardSummary.unknownCount > 0 ? ' · unknown prices left out' : ''}`}
+              </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
           </Pressable>

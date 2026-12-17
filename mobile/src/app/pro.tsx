@@ -16,6 +16,7 @@ const APPLE_EULA = 'https://www.apple.com/legal/internet-services/itunes/dev/std
 
 const PERKS: { icon: React.ComponentProps<typeof Ionicons>['name']; title: string; body: string }[] = [
   { icon: 'infinite', title: 'Unlimited scans', body: 'No daily limit on barcode, photo and name searches.' },
+  { icon: 'pricetags', title: 'Yard sale lists', body: 'Scan a table of items into one list with fair prices and a running total.' },
   { icon: 'notifications', title: 'More price alerts', body: 'Watch up to 25 items and get an email when the price drops.' },
   { icon: 'phone-portrait', title: 'On every device', body: 'Pro follows your account to the website and any phone you sign in on.' },
 ];

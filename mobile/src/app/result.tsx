@@ -16,6 +16,7 @@ import * as api from '../lib/api';
 import { enablePushAlerts } from '../lib/push';
 import { useApp } from '../lib/store';
 import { tripItemId } from '../lib/tripCart';
+import { yardSaleItemId } from '../lib/yardSale';
 import { starFills } from '../lib/stars';
 import { money, NEUTRAL_RATING, radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
@@ -24,7 +25,7 @@ import { unitPriceLabel } from '../lib/unitPrice';
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getItem, updateItem, trip, addToTrip, config, user } = useApp();
+  const { getItem, updateItem, trip, addToTrip, yard, addYardFromScan, config, user } = useApp();
   const { colors, ratingStyle } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
@@ -41,6 +42,7 @@ export default function ResultScreen() {
 
   const r = item.scanResult;
   const inTrip = trip.some((t) => t.id === tripItemId(r.productName));
+  const inYard = yard.some((row) => row.id === yardSaleItemId(r.productName));
   const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   const unitPrice = unitPriceLabel(r.goodPrice ?? r.msrp, r.productName);
   const ident = r.identification;
@@ -133,6 +135,14 @@ export default function ResultScreen() {
             icon={<Ionicons name={inTrip ? 'cart' : 'cart-outline'} size={17} color={inTrip ? colors.pink400 : colors.textMuted} />}
           />
         </View>
+        <SecondaryButton
+          title={inYard ? 'In yard sale · View' : 'Add to yard sale'}
+          onPress={() => {
+            if (!inYard) addYardFromScan(r);
+            router.push('/yard');
+          }}
+          icon={<Ionicons name={inYard ? 'pricetags' : 'pricetags-outline'} size={17} color={inYard ? colors.pink400 : colors.textMuted} />}
+        />
 
         {r.verdict || r.summary ? (
           <Card style={{ gap: 10 }}>

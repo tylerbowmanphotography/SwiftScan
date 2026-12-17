@@ -17,6 +17,8 @@ interface CameraScannerModalProps {
   onScanBarcode: (code: string) => void;
   isLoading: boolean;
   lookupPreview?: LookupPreview | null;
+  /** Shown while a yard-sale scan is running. Does not start a second price check. */
+  batchNote?: string | null;
 }
 
 export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
@@ -26,6 +28,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   onScanBarcode,
   isLoading,
   lookupPreview,
+  batchNote,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -540,6 +543,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
                 <p className="text-xs text-zinc-300 mt-1 z-20 max-w-xs">
                   {lookupPreview ? 'Finding the price…' : 'Identifying the product and estimating prices'}
                 </p>
+                {batchNote ? <p className="text-xs text-pink-200 mt-2 z-20 max-w-xs">{batchNote}</p> : null}
               </div>
             )}
           </div>

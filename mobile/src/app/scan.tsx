@@ -26,8 +26,9 @@ export default function ScanScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { compareWith } = useLocalSearchParams<{ compareWith?: string }>();
+  const { compareWith, yard } = useLocalSearchParams<{ compareWith?: string; yard?: string }>();
   const compareWithId = Array.isArray(compareWith) ? compareWith[0] : compareWith;
+  const yardMode = (Array.isArray(yard) ? yard[0] : yard) === '1';
   const [permission, requestPermission] = useCameraPermissions();
   // Opening the scanner teaches Siri to suggest "Scan a Price" (Lock Screen, Spotlight, Siri AI).
   useEffect(() => donateToSiri('openScanner'), []);
@@ -71,7 +72,7 @@ export default function ScanScreen() {
       }
     }).catch(() => {});
     try {
-      const out = await run({ barcode: code }, 'barcode', { quietNotFound: true, compareWith: compareWithId });
+      const out = await run({ barcode: code }, 'barcode', { quietNotFound: true, compareWith: compareWithId, yardSale: yardMode });
       if (out.kind === 'notFound') {
         pendingBarcode.current = out.barcode;
         setMissed(out.barcode);
@@ -94,7 +95,7 @@ export default function ScanScreen() {
       const out = await run(
         { imageBase64: img.base64, imageBase64Hi: img.hiResBase64, mimeType: img.mimeType, linkBarcode },
         'camera',
-        { thumbnailUrl: img.uri, compareWith: compareWithId },
+        { thumbnailUrl: img.uri, compareWith: compareWithId, yardSale: yardMode },
       );
       if (out.kind === 'found') {
         pendingBarcode.current = null;
@@ -169,7 +170,7 @@ export default function ScanScreen() {
           <View style={[styles.corner, { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 18 }]} />
           <View style={[styles.corner, { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 18 }]} />
         </View>
-        <Text style={styles.hint}>{busy || missed ? '' : closeUp ? 'Close-up: hold the phone a few inches away' : 'Aim at a barcode, or tap the shutter to snap the item'}</Text>
+        <Text style={styles.hint}>{busy || missed ? '' : yardMode ? 'Yard sale: each item is one price check' : closeUp ? 'Close-up: hold the phone a few inches away' : 'Aim at a barcode, or tap the shutter to snap the item'}</Text>
       </View>
 
       {/* Top controls */}
@@ -193,7 +194,7 @@ export default function ScanScreen() {
             Tap the shutter to snap the front of the item and we&apos;ll identify it from the photo. We&apos;ll remember this barcode, so next time it scans instantly.
           </Text>
           <View style={styles.missActions}>
-            <Pressable onPress={() => router.replace({ pathname: '/search', params: { q: '', link: missed } })} hitSlop={8}>
+            <Pressable onPress={() => router.replace({ pathname: '/search', params: { q: '', link: missed, ...(yardMode ? { yard: '1' } : {}) } })} hitSlop={8}>
               <Text style={styles.missLink}>Search by name</Text>
             </Pressable>
             <Pressable

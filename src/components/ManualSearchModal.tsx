@@ -7,6 +7,7 @@ interface ManualSearchModalProps {
   onClose: () => void;
   onSearch: (query: string) => void;
   isLoading: boolean;
+  batchNote?: string | null;
 }
 
 export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({
@@ -14,6 +15,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({
   onClose,
   onSearch,
   isLoading,
+  batchNote,
 }) => {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -81,7 +83,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({
               </div>
               <div>
                 <h2 className="font-bold text-lg text-slate-900 dark:text-white">Product Search</h2>
-                <p className="text-xs text-slate-400 font-medium">Search by brand, name, or model</p>
+                <p className="text-xs text-slate-400 font-medium">{batchNote || 'Search by brand, name, or model'}</p>
               </div>
             </div>
             <button

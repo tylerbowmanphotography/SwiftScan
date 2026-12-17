@@ -14,14 +14,14 @@ type ScanType = NonNullable<SavedScanItem['scanType']>;
  * Returns the outcome so a screen can resume scanning after a miss.
  */
 export function useRunScan() {
-  const { addScan, setUsage, config } = useApp();
+  const { addScan, setUsage, config, addYardFromScan } = useApp();
   const [busy, setBusy] = useState(false);
 
   const run = useCallback(
     async (
       input: api.ScanInput,
       scanType: ScanType,
-      opts: { thumbnailUrl?: string; replace?: boolean; quietNotFound?: boolean; compareWith?: string } = {},
+      opts: { thumbnailUrl?: string; replace?: boolean; quietNotFound?: boolean; compareWith?: string; yardSale?: boolean } = {},
     ) => {
       setBusy(true);
       try {
@@ -33,7 +33,10 @@ export function useRunScan() {
           // Teach Siri what this person checks, so it can suggest it (and Siri AI can learn from it).
           if ('textQuery' in input && !('correctionHint' in input) && input.textQuery) donateToSiri('checkPrice', input.textQuery);
           const go = opts.replace === false ? router.push : router.replace;
-          if (opts.compareWith) {
+          if (opts.yardSale) {
+            addYardFromScan(out.data);
+            go('/yard');
+          } else if (opts.compareWith) {
             go({ pathname: '/compare', params: { aId: opts.compareWith, bId: item.id } });
           } else {
             go({ pathname: '/result', params: { id: item.id } });
@@ -76,7 +79,7 @@ export function useRunScan() {
         setBusy(false);
       }
     },
-    [addScan, setUsage, config],
+    [addScan, setUsage, config, addYardFromScan],
   );
 
   return { run, busy };

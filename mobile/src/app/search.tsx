@@ -12,7 +12,8 @@ import { normalizeScannedCode } from '../lib/barcode';
 const POPULAR = ['Sony WH-1000XM5', 'Apple AirPods Pro 2', 'Nintendo Switch OLED', 'KitchenAid Artisan Stand Mixer', 'Dyson V15 Detect', 'Logitech MX Master 3S'];
 
 export default function SearchScreen() {
-  const params = useLocalSearchParams<{ q?: string; link?: string }>();
+  const params = useLocalSearchParams<{ q?: string; link?: string; yard?: string }>();
+  const yardMode = (Array.isArray(params.yard) ? params.yard[0] : params.yard) === '1';
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [query, setQuery] = useState(params.q || '');
@@ -43,7 +44,7 @@ export default function SearchScreen() {
     Keyboard.dismiss();
     setQuery(q);
     const code = normalizeScannedCode(q);
-    run(code ? { barcode: code } : { textQuery: q, linkBarcode: params.link || undefined }, code ? 'barcode' : 'search');
+    run(code ? { barcode: code } : { textQuery: q, linkBarcode: params.link || undefined }, code ? 'barcode' : 'search', { yardSale: yardMode });
   };
 
   const list = query.trim().length >= 2 ? suggestions : [];
@@ -68,7 +69,8 @@ export default function SearchScreen() {
         {loadingSuggest ? <ActivityIndicator size="small" color={colors.textMuted} /> : null}
       </View>
 
-      <PrimaryButton title={busy ? 'Checking prices…' : 'Check price'} loading={busy} disabled={!query.trim()} onPress={() => submit()} style={{ marginTop: 14 }} />
+      {yardMode ? <Text style={[styles.label, { marginTop: 12 }]}>Yard sale: this search counts as one scan and is added to the list.</Text> : null}
+      <PrimaryButton title={busy ? 'Checking prices…' : yardMode ? 'Add to yard sale' : 'Check price'} loading={busy} disabled={!query.trim()} onPress={() => submit()} style={{ marginTop: 14 }} />
 
       {list.length > 0 ? (
         <View style={styles.list}>

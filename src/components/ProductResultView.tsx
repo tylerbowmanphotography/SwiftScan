@@ -99,6 +99,8 @@ interface ProductResultViewProps {
   history?: SavedScanItem[];
   onAddToTrip?: () => void;
   inTrip?: boolean;
+  onAddToYardSale?: () => void;
+  inYardSale?: boolean;
 }
 
 export const ProductResultView: React.FC<ProductResultViewProps> = ({
@@ -115,6 +117,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   history = [],
   onAddToTrip,
   inTrip = false,
+  onAddToYardSale,
+  inYardSale = false,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -415,7 +419,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
 
         {/* Action Header Controls */}
         <div className="mt-6 pt-5 border-t border-slate-100 dark:border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onSaveToHistory()}
@@ -462,6 +466,22 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
               >
                 <ShoppingCart size={15} />
                 <span>{inTrip ? 'In Trip' : 'Add to trip'}</span>
+              </button>
+            )}
+
+            {onAddToYardSale && (
+              <button
+                type="button"
+                onClick={onAddToYardSale}
+                className={`px-4 min-h-11 rounded-xl text-sm font-bold whitespace-nowrap transition-colors border flex items-center gap-2 ${
+                  inYardSale
+                    ? 'bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-300 border-pink-200 dark:border-pink-800/60'
+                    : 'bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-200/60 dark:border-slate-700/60'
+                }`}
+                title="Add to yard sale list"
+              >
+                <Tag size={15} />
+                <span>{inYardSale ? 'In yard sale' : 'Add to yard sale'}</span>
               </button>
             )}
           </div>

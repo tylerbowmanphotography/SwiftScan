@@ -105,6 +105,7 @@ export function UpgradeModal({ open, message, remaining, paidEnabled, price, ann
           </p>
           <ul className="text-sm text-slate-700 dark:text-slate-300 space-y-1.5 list-disc pl-5">
             <li>Unlimited scans and product searches, no daily limit</li>
+            <li>Yard sale lists for pricing a table of items</li>
             <li>Works on every device you sign in on, plus more email price alerts</li>
           </ul>
           {hasAnnual && (
