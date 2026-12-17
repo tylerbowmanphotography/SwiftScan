@@ -385,6 +385,7 @@ export function decorateStoreUrl(url: string, retailer: string, productName: str
     u.searchParams.set("mkrid", "711-53200-19255-0");
     u.searchParams.set("siteid", "0");
     u.searchParams.set("campid", cfg.ebayCampaignId);
+    u.searchParams.set("customid", "swiftscan");
     u.searchParams.set("toolid", "10001");
     u.searchParams.set("mkevt", "1");
     return u.toString();

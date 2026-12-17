@@ -15,6 +15,7 @@ import { appleProProductIds, appleTxStatus, getAppleVerifier } from "./apple";
 import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat } from "./stats";
 import { countsAsBillableScan } from "./scanCount";
 import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
+import { applyEbayPartner, ebaySearchUrl } from "../src/utils/reseller";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -56,13 +57,17 @@ const stripeConfig = () => ({
   secretKey: clean(process.env.STRIPE_SECRET_KEY),
   priceId: clean(process.env.STRIPE_PRICE_ID),
   annualPriceId: clean(process.env.STRIPE_ANNUAL_PRICE_ID),
+  weekendPriceId: clean(process.env.STRIPE_WEEKEND_PASS_PRICE_ID),
   webhookSecret: clean(process.env.STRIPE_WEBHOOK_SECRET),
 });
 
 export const isStripeEnabled = () => {
   const c = stripeConfig();
-  return !!(c.secretKey && c.priceId);
+  return !!(c.secretKey && (c.priceId || c.annualPriceId || c.weekendPriceId));
 };
+
+/** One-time 48-hour Pro pass. Not a subscription. */
+export const WEEKEND_PASS_MS = 48 * 60 * 60 * 1000;
 
 export interface StripePriceInfo {
   amount: number;
@@ -73,7 +78,7 @@ export interface StripePriceInfo {
 const proPriceCache = new Map<string, { at: number; value: StripePriceInfo | null }>();
 
 async function lookupPriceById(priceId: string): Promise<StripePriceInfo | null> {
-  if (!isStripeEnabled() || !priceId) return null;
+  if (!priceId || !stripeConfig().secretKey) return null;
   const cached = proPriceCache.get(priceId);
   if (cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   try {
@@ -104,6 +109,50 @@ export async function lookupProPrice(): Promise<StripePriceInfo | null> {
 /** Optional annual Stripe price. Null when STRIPE_ANNUAL_PRICE_ID is unset, Stripe is off, or lookup fails. */
 export async function lookupAnnualProPrice(): Promise<StripePriceInfo | null> {
   return lookupPriceById(stripeConfig().annualPriceId);
+}
+
+/** Optional 48-hour pass price. Null when STRIPE_WEEKEND_PASS_PRICE_ID is unset or the lookup fails. */
+export async function lookupWeekendPassPrice(): Promise<StripePriceInfo | null> {
+  return lookupPriceById(stripeConfig().weekendPriceId);
+}
+
+const hostIs = (host: string, domain: string) => host === domain || host.endsWith("." + domain);
+
+/** Amazon search with AMAZON_ASSOCIATE_TAG when that env var is set. */
+export function amazonLookupUrl(productName: string): string {
+  const url = new URL("https://www.amazon.com/s");
+  url.searchParams.set("k", productName);
+  const tag = getAffiliateConfig().amazonTag;
+  if (tag) url.searchParams.set("tag", tag);
+  return url.toString();
+}
+
+/** eBay search. EPN params are added only when EBAY_CAMPAIGN_ID is set. */
+export function ebayLookupUrl(productName: string): string {
+  return ebaySearchUrl(productName, getAffiliateConfig().ebayCampaignId);
+}
+
+/** Adds the Amazon tag or eBay Partner Network params when the URL is one of those stores. */
+export function decorateRetailUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return raw;
+  const host = url.hostname.toLowerCase();
+  const cfg = getAffiliateConfig();
+  if (hostIs(host, "amazon.com")) {
+    url.searchParams.delete("tag");
+    if (cfg.amazonTag) url.searchParams.set("tag", cfg.amazonTag);
+    return url.toString();
+  }
+  if (hostIs(host, "ebay.com")) {
+    applyEbayPartner(url, cfg.ebayCampaignId);
+    return url.toString();
+  }
+  return url.toString();
 }
 
 /**
@@ -214,6 +263,7 @@ export async function endProForDeletedAccount(email: string): Promise<void> {
   // Apple subscriptions can't be canceled by us (the person cancels in iPhone Settings); just unlink.
   if (rec?.source === "apple" && rec.subscriptionId) await s.del(`appleotx:${rec.subscriptionId}`);
   await s.del(`pro:${email}`);
+  await s.del(`weekend:${email}`);
 }
 
 async function emailForCustomer(customerId: string | undefined, hint?: string | null): Promise<string | null> {
@@ -240,17 +290,62 @@ function periodEndMs(sub: any): number | undefined {
   return typeof sec === "number" ? sec * 1000 : undefined;
 }
 
+export interface WeekendPassRecord {
+  expiresAt: number;
+  customerId?: string;
+  sessionId?: string;
+  updatedAt: number;
+}
+
+export async function readWeekendPass(email: string): Promise<WeekendPassRecord | null> {
+  const s = getStore();
+  if (!s) return null;
+  return s.get<WeekendPassRecord>(`weekend:${email}`);
+}
+
+export async function weekendPassActive(email: string | null | undefined, now = Date.now()): Promise<boolean> {
+  if (!email) return false;
+  const rec = await readWeekendPass(email);
+  return !!rec && typeof rec.expiresAt === "number" && rec.expiresAt > now;
+}
+
+/** Grants 48 hours of Pro. The same Checkout session does not extend the pass twice. */
+export async function grantWeekendPass(
+  email: string,
+  opts: { customerId?: string; sessionId?: string; now?: number } = {},
+): Promise<WeekendPassRecord> {
+  const s = getStore();
+  if (!s) throw new Error("No database configured");
+  const now = opts.now ?? Date.now();
+  const prev = await readWeekendPass(email);
+  if (opts.sessionId && prev?.sessionId === opts.sessionId) return prev;
+  const next: WeekendPassRecord = {
+    expiresAt: now + WEEKEND_PASS_MS,
+    customerId: opts.customerId || prev?.customerId,
+    sessionId: opts.sessionId,
+    updatedAt: now,
+  };
+  await s.set(`weekend:${email}`, next, { ex: Math.ceil(WEEKEND_PASS_MS / 1000) + 86400 });
+  return next;
+}
+
 /** Applies one verified Stripe event to the database. Returns a short description (for logs/tests). */
 export async function applyStripeEvent(event: any): Promise<string> {
   const obj = event?.data?.object || {};
   switch (event?.type) {
     case "checkout.session.completed": {
-      if (obj.mode && obj.mode !== "subscription") return "ignored (not a subscription)";
+      const weekend = obj.mode === "payment" && obj.metadata?.plan === "weekend";
+      if (obj.mode && obj.mode !== "subscription" && !weekend) return "ignored (not a subscription)";
       const paid = obj.payment_status === "paid" || obj.payment_status === "no_payment_required";
       const customerId = idOf(obj.customer);
       const email = await emailForCustomer(customerId, obj.client_reference_id || obj.metadata?.email || obj.customer_details?.email || obj.customer_email);
       if (!email) return "no email for session";
       if (!paid) return "session not paid yet";
+      if (weekend) {
+        await grantWeekendPass(email, { customerId, sessionId: typeof obj.id === "string" ? obj.id : undefined });
+        recordPurchaseStat("stripe");
+        return `weekend pass: ${email}`;
+      }
       await putProRecord(email, { status: "active", customerId, subscriptionId: idOf(obj.subscription) });
       recordPurchaseStat("stripe");
       return `pro on: ${email}`;
@@ -400,7 +495,10 @@ export async function getUsageDetail(req: Request, res?: Response): Promise<Usag
   const email = isAuthEnabled() ? readSessionEmail(req) : null;
   if (store) {
     try {
-      const pro = isUnlimitedEmail(email) || (email ? proRecordActive(await getProRecord(email)) : false) || cookieIsPro(req);
+      const pro =
+        isUnlimitedEmail(email) ||
+        (email ? proRecordActive(await getProRecord(email)) || (await weekendPassActive(email)) : false) ||
+        cookieIsPro(req);
       const keys = quotaKeys(req, res, day, email);
       const [d, i, u, allow] = await Promise.all([
         readNum(store, keys.device),
@@ -537,7 +635,12 @@ export function registerMonetizationRoutes(app: Express) {
     const detail = await getUsageDetail(req, res);
     recordOpen(req);
     const { email, source: _s, ...usage } = detail;
-    const [proPrice, annualPrice] = await Promise.all([lookupProPrice(), lookupAnnualProPrice()]);
+    const cfg = stripeConfig();
+    const [proPrice, annualPrice, weekendPass] = await Promise.all([
+      lookupProPrice(),
+      lookupAnnualProPrice(),
+      lookupWeekendPassPrice(),
+    ]);
     res.json({
       affiliate: {
         amazonTag: a.amazonTag || null,
@@ -549,7 +652,18 @@ export function registerMonetizationRoutes(app: Express) {
       },
       // comingSoon stays false: with sales off the apps show no upgrade offer at all.
       // price is the live Stripe amount when the lookup works, otherwise null.
-      paid: { enabled: isProSalesOpen(), comingSoon: false, price: proPrice, annualPrice },
+      paid: {
+        enabled: isProSalesOpen(),
+        comingSoon: false,
+        price: proPrice,
+        annualPrice,
+        weekendPass,
+        plans: {
+          monthly: !!cfg.priceId,
+          annual: !!cfg.annualPriceId,
+          weekend: !!cfg.weekendPriceId,
+        },
+      },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
       user: email ? { email, isPro: usage.isPro, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,
@@ -568,15 +682,24 @@ export function registerMonetizationRoutes(app: Express) {
     }
     try {
       const cfg = stripeConfig();
-      const plan = req.body?.plan === "annual" && cfg.annualPriceId ? "annual" : "monthly";
-      const priceId = plan === "annual" ? cfg.annualPriceId : cfg.priceId;
+      const requested = req.body?.plan;
+      const plan =
+        requested === "weekend" && cfg.weekendPriceId
+          ? "weekend"
+          : requested === "annual" && cfg.annualPriceId
+            ? "annual"
+            : "monthly";
+      const priceId = plan === "weekend" ? cfg.weekendPriceId : plan === "annual" ? cfg.annualPriceId : cfg.priceId;
+      if (!priceId) {
+        return res.status(503).json({ success: false, error: "That SwiftScan Pro plan isn't available." });
+      }
       const params: any = {
-        mode: "subscription",
+        mode: plan === "weekend" ? "payment" : "subscription",
         line_items: [{ price: priceId, quantity: 1 }],
         allow_promotion_codes: true,
         metadata: { plan },
-        subscription_data: { metadata: { plan } },
       };
+      if (plan !== "weekend") params.subscription_data = { metadata: { plan } };
       const origin = appOrigin(req);
       params.success_url = `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`;
       params.cancel_url = `${origin}/?checkout=cancel`;
@@ -596,7 +719,7 @@ export function registerMonetizationRoutes(app: Express) {
         else params.customer_email = email;
         params.client_reference_id = email;
         params.metadata = { email, plan };
-        params.subscription_data = { metadata: { email, plan } };
+        if (plan !== "weekend") params.subscription_data = { metadata: { email, plan } };
       }
 
       const stripe = await getStripe();
@@ -619,6 +742,10 @@ export function registerMonetizationRoutes(app: Express) {
       const session = await stripe.checkout.sessions.retrieve(sessionId);
       const ok = session.status === "complete" && (session.payment_status === "paid" || session.payment_status === "no_payment_required");
       if (!ok) return res.status(402).json({ success: false, error: "Payment isn't complete yet." });
+      const weekend = session.mode === "payment" && session.metadata?.plan === "weekend";
+      if (session.mode === "payment" && !weekend) {
+        return res.status(400).json({ success: false, error: "This payment doesn't include SwiftScan Pro." });
+      }
 
       if (accountsEnabled()) {
         const email = readSessionEmail(req);
@@ -627,12 +754,17 @@ export function registerMonetizationRoutes(app: Express) {
         if (owner && owner !== email) {
           return res.status(403).json({ success: false, error: "This payment belongs to a different account." });
         }
-        await putProRecord(email, { status: "active", customerId: idOf(session.customer), subscriptionId: idOf(session.subscription) });
+        if (weekend) {
+          await grantWeekendPass(email, { customerId: idOf(session.customer), sessionId: session.id });
+        } else {
+          await putProRecord(email, { status: "active", customerId: idOf(session.customer), subscriptionId: idOf(session.subscription) });
+        }
         return res.json({ success: true, usage: await getUsage(req, res) });
       }
 
-      const exp = Date.now() + 1000 * 60 * 60 * 24 * 32;
-      setCookie(req, res, "ss_pro", `${exp}.${hmac(`pro.${exp}`)}`, 60 * 60 * 24 * 32);
+      const exp = Date.now() + (weekend ? WEEKEND_PASS_MS : 1000 * 60 * 60 * 24 * 32);
+      const maxAge = weekend ? 60 * 60 * 48 : 60 * 60 * 24 * 32;
+      setCookie(req, res, "ss_pro", `${exp}.${hmac(`pro.${exp}`)}`, maxAge);
       return res.json({ success: true, usage: { ...(await getUsage(req, res)), isPro: true, exhausted: false, remaining: null } });
     } catch (err: any) {
       console.warn("Checkout verify error:", err?.message || err);

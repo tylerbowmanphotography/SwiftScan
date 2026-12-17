@@ -44,7 +44,14 @@ export interface ProPriceInfo {
 
 export interface AppConfig {
   affiliate: AffiliateConfig;
-  paid: { enabled: boolean; comingSoon: boolean; price?: ProPriceInfo | null; annualPrice?: ProPriceInfo | null };
+  paid: {
+    enabled: boolean;
+    comingSoon: boolean;
+    price?: ProPriceInfo | null;
+    annualPrice?: ProPriceInfo | null;
+    weekendPass?: ProPriceInfo | null;
+    plans?: { monthly?: boolean; annual?: boolean; weekend?: boolean };
+  };
   accounts?: { enabled: boolean };
   user?: AccountUser | null;
   usage: Usage;
@@ -85,7 +92,7 @@ export async function loadConfig(): Promise<AppConfig | null> {
   }
 }
 
-export async function startCheckout(plan?: 'monthly' | 'annual'): Promise<{ url?: string; comingSoon?: boolean; signInRequired?: boolean; error?: string }> {
+export async function startCheckout(plan?: 'monthly' | 'annual' | 'weekend'): Promise<{ url?: string; comingSoon?: boolean; signInRequired?: boolean; error?: string }> {
   try {
     const res = await fetch('/api/checkout', {
       method: 'POST',
