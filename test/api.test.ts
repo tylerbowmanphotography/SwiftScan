@@ -412,6 +412,11 @@ test("alerts: create, limits, update re-arms, remove, unsubscribe link", async (
   // unsubscribe link (GET confirms, POST removes)
   const al = (await c.get("/api/alerts")).json.alerts.find((a: any) => a.productName === "D");
   const mail = alertsMod.buildAlertEmail("pat@example.com", al, { price: 8 }, "https://x.test");
+  assert.doesNotMatch(mail.text, /Rated /);
+  const starred = alertsMod.buildAlertEmail("pat@example.com", al, { price: 8 }, "https://x.test", { rating: 4.6, reviewCount: 1200, source: "Best Buy", sourceUrl: "https://www.bestbuy.com/site/x" });
+  assert.match(starred.text, /Rated 4\.6\/5 from 1,200 reviews on Best Buy: https:\/\/www\.bestbuy\.com\/site\/x/);
+  assert.match(starred.html, /&#9733; Rated <strong>4\.6\/5<\/strong>/);
+  assert.equal(await alertsMod.cachedRating("Never Rated Thing"), null);
   const token = mail.text.match(/unsubscribe\?t=([^\s]+)/)![1];
   const anon = new Client();
   const g = await anon.get(`/api/alerts/unsubscribe?t=${token}`);

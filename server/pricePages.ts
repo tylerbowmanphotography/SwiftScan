@@ -12,6 +12,7 @@ import { getAffiliateConfig } from "./monetization";
 import { renderPriceOgPng } from "./ogCard";
 import { PRICE_SITE, pricePageUrl, productSlug, slugifyName } from "../src/utils/pricePage";
 import { SKIMLINKS_SNIPPET } from "../scripts/skimlinksSnippet.js";
+import { observationKey, summarizeObservations, type ObservedPriceStats, type PriceObservation } from "../src/utils/priceStats";
 
 export const PRICE_PAGE_TTL_SEC = 400 * 86400;
 /** Same window as the scan cache: older estimates stay visible, with a refresh that runs a normal scan. */
@@ -23,6 +24,84 @@ const MODS = "pricepages:v1:mod";
 const BACKFILL_LOCK = "pricepages:v1:backfill-lock";
 const SCAN_CACHE_PREFIXES = ["scancache:v1:", "scancache:v2:"];
 const pageKey = (slug: string) => `pricepage:v1:${slug}`;
+const relKey = (group: string) => `pricepages:v1:rel:${group}`;
+const REL_MAX = 80;
+
+/** Small card kept per category and brand so a product page can link to related pages without a scan. */
+export interface RelatedCard {
+  slug: string;
+  name: string;
+  low?: number;
+  high?: number;
+  t: number;
+}
+
+export function relatedGroups(page: { category?: string; brand?: string }): string[] {
+  const out: string[] = [];
+  const cat = page.category ? slugifyName(page.category) : "";
+  const brand = page.brand ? slugifyName(page.brand) : "";
+  if (cat) out.push(`c:${cat}`.slice(0, 80));
+  if (brand) out.push(`b:${brand}`.slice(0, 80));
+  return out;
+}
+
+async function indexRelated(store: Store, page: PricePageRecord): Promise<void> {
+  const range = estimateRange(page);
+  const card: RelatedCard = { slug: page.slug, name: page.productName.slice(0, 120), t: page.checkedAt };
+  if (range) {
+    card.low = range.low;
+    card.high = range.high;
+  }
+  for (const group of relatedGroups(page)) {
+    const key = relKey(group);
+    await store.hset(key, page.slug, card);
+    const all = await store.hgetall<RelatedCard>(key);
+    const entries = Object.entries(all || {});
+    if (entries.length > REL_MAX) {
+      const oldest = entries.sort((a, b) => (a[1]?.t || 0) - (b[1]?.t || 0)).slice(0, entries.length - REL_MAX);
+      for (const [slug] of oldest) await store.hdel(key, slug);
+    }
+  }
+}
+
+/** Cheap backfill for pages published before related links existed: one hset per group, no trim. */
+async function touchRelated(store: Store, page: PricePageRecord): Promise<void> {
+  if (!isIndexable(page)) return;
+  const range = estimateRange(page);
+  const card: RelatedCard = { slug: page.slug, name: page.productName.slice(0, 120), t: page.checkedAt, ...(range ? { low: range.low, high: range.high } : {}) };
+  for (const group of relatedGroups(page)) await store.hset(relKey(group), page.slug, card);
+}
+
+async function unindexRelated(store: Store, page: { slug: string; category?: string; brand?: string }): Promise<void> {
+  for (const group of relatedGroups(page)) await store.hdel(relKey(group), page.slug);
+}
+
+/** Up to `limit` other pages in the same category first, then the same brand. Newest first. */
+export async function relatedPages(store: Store, page: PricePageRecord, limit = 6): Promise<RelatedCard[]> {
+  const seen = new Set<string>([page.slug]);
+  const out: RelatedCard[] = [];
+  for (const group of relatedGroups(page)) {
+    const all = await store.hgetall<RelatedCard>(relKey(group));
+    const cards = Object.values(all || {})
+      .filter((c): c is RelatedCard => !!c && typeof c.slug === "string" && typeof c.name === "string" && !!c.name)
+      .sort((a, b) => (b.t || 0) - (a.t || 0));
+    for (const c of cards) {
+      if (out.length >= limit) return out;
+      if (seen.has(c.slug)) continue;
+      seen.add(c.slug);
+      out.push(c);
+    }
+  }
+  return out;
+}
+
+/** Real prices recorded on completed scans of this product. Null until two exist. No model calls. */
+export async function pageHistory(store: Store, page: PricePageRecord): Promise<ObservedPriceStats | null> {
+  const key = observationKey(page.barcode, page.productName);
+  if (!key) return null;
+  const points = (await store.get<PriceObservation[]>(`pobs:v1:${key}`)) || [];
+  return Array.isArray(points) ? summarizeObservations(points) : null;
+}
 
 export interface StoreLink {
   retailer: string;
@@ -266,9 +345,11 @@ export async function publishPricePage(
   if (isIndexable(page)) {
     await store.sadd(INDEX, slug);
     await store.hset(MODS, slug, lastmodFrom(page.checkedAt));
+    await indexRelated(store, page).catch((err: any) => console.warn("Related index failed:", err?.message || err));
   } else {
     await store.srem(INDEX, slug);
     await store.hdel(MODS, slug);
+    await unindexRelated(store, page).catch(() => {});
   }
   return page;
 }
@@ -461,6 +542,34 @@ function jsonLd(page: PricePageRecord, desc: string, canonical: string, range: {
 
 export interface RenderOpts extends PriceLinkConfig {
   now?: number;
+  /** Other public pages to link to (same category or brand). */
+  related?: RelatedCard[];
+  /** Real prices recorded on completed scans of this product. */
+  history?: ObservedPriceStats | null;
+}
+
+function historyHtml(h: ObservedPriceStats | null | undefined): string {
+  if (!h || h.count < 2) return "";
+  const days = h.days === 1 ? "1 day" : `${h.days} days`;
+  return `<h2>Price history</h2>
+<p>Across ${h.count} SwiftScan price checks over ${escapeHtml(days)}, prices found ran from <strong>${escapeHtml(money(h.min))}</strong> to <strong>${escapeHtml(money(h.max))}</strong>, averaging ${escapeHtml(money(h.avg))}.</p>
+<p class="note">These are prices our checks found, not a full store price history. Store prices change often.</p>`;
+}
+
+function relatedHtml(cards: RelatedCard[] | undefined, category?: string): string {
+  if (!cards || !cards.length) return "";
+  const items = cards
+    .map((c) => {
+      const range = isMoney(c.low) && isMoney(c.high) ? ` <small>${escapeHtml(rangeText({ low: c.low!, high: c.high! }))}</small>` : "";
+      return `<li><a href="/p/${escapeHtml(c.slug)}">${escapeHtml(clip(c.name, 90))}</a>${range}</li>`;
+    })
+    .join("\n");
+  const heading = category ? `More ${escapeHtml(clip(category, 40))} price checks` : "Related price checks";
+  return `<h2>${heading}</h2>
+<ul>
+${items}
+</ul>
+<p><a href="/prices">Browse all price checks</a></p>`;
 }
 
 export function renderPricePage(page: PricePageRecord, opts: RenderOpts = {}): string {
@@ -559,6 +668,8 @@ ${page.summary ? `<p>${escapeHtml(page.summary)}</p>` : ""}
 ${rows}
 </ul>
 <p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>
+${historyHtml(opts.history)}
+${relatedHtml(opts.related, page.category)}
 ${opts.amazonTag ? `<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>` : ""}
 </main>
 ${SKIMLINKS_SNIPPET}
@@ -698,7 +809,14 @@ export function registerPricePageRoutes(app: Express) {
       }
       const page: PricePageRecord = { ...raw, slug, pricesAreEstimates: true, links: Array.isArray(raw.links) ? raw.links : [] };
       const a = getAffiliateConfig();
+      const [related, history] = await Promise.all([
+        relatedPages(store, page).catch(() => [] as RelatedCard[]),
+        pageHistory(store, page).catch(() => null),
+        touchRelated(store, page).catch(() => {}),
+      ]);
       const html = renderPricePage(page, {
+        related,
+        history,
         amazonTag: a.amazonTag,
         ebayCampaignId: a.ebayCampaignId,
         walmartLinkPrefix: a.walmartLinkPrefix,
