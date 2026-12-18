@@ -15,6 +15,29 @@ import { BRAND_BUTTON, BRAND_LINK } from "./brand";
 import { sendPush, type PushMessage } from "./push";
 import { runDeadlineReminders } from "./deadlines";
 import type { Coupon } from "./coupons";
+import { ratingCacheKey, type ProductRating } from "./ratings";
+
+/** A rating already found by /api/rating (cache only, never a new search). */
+export async function cachedRating(productName: string, brand?: string): Promise<ProductRating | null> {
+  const s = getStore();
+  if (!s) return null;
+  try {
+    const hit = await s.get<{ rating: ProductRating | null }>(`rating:v1:${hashShort(ratingCacheKey(productName, brand || ""), 32)}`);
+    const r = hit?.rating;
+    return r && Number.isFinite(r.rating) && r.rating > 0 && r.rating <= 5 && /^https:\/\//.test(r.sourceUrl || "") ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+function ratingLine(r: ProductRating | null | undefined): { text: string; html: string } {
+  if (!r) return { text: "", html: "" };
+  const count = r.reviewCount ? ` from ${r.reviewCount.toLocaleString("en-US")} reviews` : "";
+  return {
+    text: `Rated ${r.rating}/5${count} on ${r.source}: ${r.sourceUrl}`,
+    html: `<p style="margin:4px 0">&#9733; Rated <strong>${escapeHtml(String(r.rating))}/5</strong>${escapeHtml(count)} on <a href="${escapeHtml(r.sourceUrl)}" style="color:${BRAND_LINK}">${escapeHtml(r.source)}</a></p>`,
+  };
+}
 
 export interface PriceEstimate {
   price: number;
@@ -102,7 +125,8 @@ function storeLinks(productName: string): { amazon: string; ebay: string } {
   return { amazon: amazonLookupUrl(productName), ebay: ebayLookupUrl(productName) };
 }
 
-export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate, origin: string) {
+export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate, origin: string, rating?: ProductRating | null) {
+  const stars = ratingLine(rating);
   const unsub = `${origin}/api/alerts/unsubscribe?t=${unsubToken(email, alert.id)}`;
   const { amazon, ebay } = storeLinks(alert.productName);
   const productLink = est.url ? decorateRetailUrl(est.url) : "";
@@ -110,6 +134,7 @@ export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate,
   const disclosure = affiliateDisclosure();
   const text = [
     `${alert.productName} now looks to be around ${money(est.price)} (estimate), at or below your target of ${money(alert.targetPrice)}.`,
+    stars.text,
     "",
     "This is an AI/web-search estimate, not a live store price. Check the price at the store before you buy.",
     "",
@@ -123,6 +148,7 @@ export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate,
   const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;line-height:1.5">
 <h2 style="margin:0 0 8px">Price alert</h2>
 <p><strong>${escapeHtml(alert.productName)}</strong> now looks to be around <strong>${money(est.price)}</strong>${est.retailer ? ` at ${escapeHtml(est.retailer)}` : ""} (estimate), at or below your target of ${money(alert.targetPrice)}.</p>
+${stars.html}
 <p style="color:#555;font-size:13px">This is an AI/web-search estimate, not a live store price. Check the price at the store before you buy.</p>
 <p><a href="${escapeHtml(amazon)}" style="display:inline-block;background:${BRAND_BUTTON};color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700">Look it up on Amazon</a></p>
 <p><a href="${escapeHtml(ebay)}" style="color:${BRAND_LINK}">Look it up on eBay</a>${productLink ? ` · <a href="${escapeHtml(productLink)}" style="color:${BRAND_LINK}">Store link</a>` : ""}</p>
@@ -189,7 +215,8 @@ export async function runAlertCheck(opts: {
           if (!updated.baseline) updated.baseline = { price: est.price, t: Date.now() };
           if (est.price <= alert.targetPrice) {
             if (!alert.notified) {
-              await send({ to: email, ...buildAlertEmail(email, alert, est, opts.origin) });
+              const rating = await cachedRating(alert.productName, alert.brand);
+              await send({ to: email, ...buildAlertEmail(email, alert, est, opts.origin, rating) });
               await push(email, { title: `Price alert: ${alert.productName}`, body: `Looks to be around ${money(est.price)} (estimate), at or below your target of ${money(alert.targetPrice)}.`, data: { productName: alert.productName } });
               updated.notified = true;
               updated.notifiedAt = Date.now();
