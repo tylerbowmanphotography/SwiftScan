@@ -58,6 +58,7 @@ import { PurchaseCard } from './PurchaseCard';
 import { SAVE_RECEIPT_EVENT, recordedPriceFromScan, type ReceiptSeed } from '../utils/receipts';
 import { CompareModal } from './CompareModal';
 import { DealMeterCard } from './DealMeterCard';
+import { PriceMatchCard, SavingsCard } from './PriceMatchCard';
 
 function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
   const fills = starFills(stars);
@@ -106,6 +107,9 @@ interface ProductResultViewProps {
   onAddToYardSale?: () => void;
   inYardSale?: boolean;
   onLogBought?: () => void;
+  /** For the Pro nudge on the savings card. */
+  isPro?: boolean;
+  onUpgrade?: () => void;
 }
 
 export const ProductResultView: React.FC<ProductResultViewProps> = ({
@@ -125,6 +129,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   onAddToYardSale,
   inYardSale = false,
   onLogBought,
+  isPro = false,
+  onUpgrade,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -674,6 +680,8 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
         ) : null}
       </div>
 
+      <SavingsCard result={result} isPro={isPro} onUpgrade={onUpgrade} />
+      <PriceMatchCard result={result} />
       <DealMeterCard result={result} />
       <div key={result.productName}>
       <FlipCalculator
