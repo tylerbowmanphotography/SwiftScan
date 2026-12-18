@@ -32,6 +32,9 @@ export function Footer({ affiliate }: { affiliate: AffiliateConfig }) {
           <a href="/tools/ebay-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">eBay fees</a>
           <a href="/tools/poshmark-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Poshmark fees</a>
           <a href="/tools/mercari-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Mercari fees</a>
+          <a href="/tools/depop-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Depop fees</a>
+          <a href="/tools/whatnot-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Whatnot fees</a>
+          <a href="/tools/etsy-fee-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Etsy fees</a>
           <a href="/tools/reseller-profit-calculator" className="underline-offset-4 hover:text-pink-700 hover:underline dark:hover:text-pink-300">Reseller profit</a>
         </nav>
 

@@ -14,4 +14,15 @@ test('iphone flip math matches the web fee table', () => {
   assert.equal(sold.searchParams.get('customid'), 'swiftscan');
   const plain = new URL(ebaySoldUrl('Lamp', ''));
   assert.equal(plain.searchParams.get('campid'), null);
+
+  const depop = quoteFlip({ buyCost: 12, resale: 40, platform: 'depop' });
+  assert.equal(depop.fees, 1.77);
+  assert.equal(depop.netProfit, 26.23);
+  assert.equal(depop.verdict, 'buy');
+  assert.equal(depop.maxBuy, 25.48);
+  const whatnot = quoteFlip({ buyCost: 12, resale: 40, platform: 'whatnot' });
+  assert.equal(whatnot.fees, 4.66);
+  const etsy = quoteFlip({ buyCost: 12, resale: 40, platform: 'etsy' });
+  assert.equal(etsy.fees, 4.25);
+  assert.equal(etsy.maxBuy, 23.83);
 });

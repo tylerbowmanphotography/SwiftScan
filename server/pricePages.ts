@@ -629,6 +629,9 @@ small,p.note{color:var(--muted);font-size:14px}
 <li><a href="/tools/ebay-fee-calculator">eBay fee calculator</a></li>
 <li><a href="/tools/poshmark-fee-calculator">Poshmark fee calculator</a></li>
 <li><a href="/tools/mercari-fee-calculator">Mercari fee calculator</a></li>
+<li><a href="/tools/depop-fee-calculator">Depop fee calculator</a></li>
+<li><a href="/tools/whatnot-fee-calculator">Whatnot fee calculator</a></li>
+<li><a href="/tools/etsy-fee-calculator">Etsy fee calculator</a></li>
 <li><a href="/tools/reseller-profit-calculator">Reseller profit calculator</a> (eBay, Poshmark, Mercari, Facebook Marketplace, and Amazon)</li>
 </ul>
 <p><a class="cta" href="/?scan=1">Scan an item</a><a class="cta ghost" href="https://apps.apple.com/app/id6823987573" rel="noopener noreferrer">Get the iPhone app</a></p>

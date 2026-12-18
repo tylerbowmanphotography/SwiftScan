@@ -207,7 +207,7 @@ export function FlipCalculator({
         </label>
       )}
 
-      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{feeHint} of the resale price, then shipping.</p>
+      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{preset.hint || `${feeHint} of the resale price, then shipping.`}</p>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Platform fees" value={quote.fees == null ? '—' : formatUsd(quote.fees)} />

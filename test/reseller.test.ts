@@ -43,6 +43,24 @@ test('flip quote uses the platform fee, shipping, and a 50% ROI buy line', () =>
   assert.equal(free.netProfit, 12.75);
   assert.equal(free.roiPct, null);
   assert.equal(free.verdict, 'buy');
+
+  const depop = quoteFlip({ buyCost: 12, resale: 40, platform: 'depop' });
+  assert.equal(depop.fees, 1.77);
+  assert.equal(depop.netProfit, 26.23);
+  assert.equal(depop.roiPct, 218.6);
+  assert.equal(depop.verdict, 'buy');
+  assert.equal(depop.maxBuy, 25.48);
+
+  const whatnot = quoteFlip({ buyCost: 12, resale: 40, platform: 'whatnot' });
+  assert.equal(whatnot.fees, 4.66);
+  assert.equal(whatnot.netProfit, 23.34);
+  assert.equal(whatnot.verdict, 'buy');
+
+  const etsy = quoteFlip({ buyCost: 12, resale: 40, platform: 'etsy', shipping: 0 });
+  assert.equal(etsy.fees, 4.25);
+  assert.equal(etsy.netProfit, 23.75);
+  assert.equal(etsy.verdict, 'buy');
+  assert.equal(etsy.maxBuy, 23.83);
 });
 
 test('haul totals skip missing prices and highlight the best positive flip', () => {
