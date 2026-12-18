@@ -1161,6 +1161,8 @@ export default function App() {
               }
               setIsYardOpen(true);
             }}
+            isPro={accountIsPro}
+            onUpgrade={appConfig?.paid.enabled ? () => setLimitModal({ message: 'Pro gives you unlimited scans and more price alerts, so you catch the next price drop too.' }) : undefined}
             onLogBought={() => {
               setFlipPrefill({
                 productName: currentScanResult.productName,

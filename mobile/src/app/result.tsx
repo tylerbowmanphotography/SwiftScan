@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
 import { DealMeter } from '../components/DealMeter';
+import { PriceMatch, SavingsNudge } from '../components/PriceMatch';
 import { FlipCalculator } from '../components/FlipCalculator';
 import { GiftList } from '../components/GiftList';
 import { Purchases } from '../components/Purchases';
@@ -231,6 +232,8 @@ export default function ResultScreen() {
           }
           icon={<Ionicons name="wallet-outline" size={17} color={colors.pink400} />}
         />
+        <SavingsNudge r={r} isPro={!!user?.isPro} />
+        <PriceMatch r={r} />
         <DealMeter result={r} />
         <SecondaryButton
           title={inYard ? 'In yard sale · View' : 'Add to yard sale'}
