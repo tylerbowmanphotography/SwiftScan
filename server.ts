@@ -1177,6 +1177,7 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
     if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 12_000) ({ text, response } = await ask(true));
     const grounded = groundedSources(response);
     const rating = cleanRating(extractAndParseJSON(text), grounded.domains, grounded.redirects);
+    if (!rating) console.info(`Rating none for "${productName.slice(0, 80)}": grounded sites: ${[...grounded.domains].join(", ") || "none"}; reply: ${redactSecrets(String(text)).replace(/\s+/g, " ").slice(0, 240)}`);
     if (db) await db.set(key, { rating }, { ex: rating ? 7 * 86400 : 86400 }).catch(() => {});
     return res.json({ success: true, rating });
   } catch (err: any) {

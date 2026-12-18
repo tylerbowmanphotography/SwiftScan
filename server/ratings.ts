@@ -20,7 +20,7 @@ export function buildRatingPrompt(productName: string, brand?: string): string {
 - Product: ${productName}
 - Brand: ${brand || "unknown"}
 
-You MUST use Google Search before answering. Look at a major retailer or review page (Amazon, Best Buy, Walmart, Target, Home Depot, etc.) for this exact product.
+You MUST run at least one Google Search for "${productName} reviews rating" before answering, even if you think you know the answer. Open or read a major retailer or review page (Amazon, Best Buy, Walmart, Target, Home Depot, etc.) for this exact product, and base the answer only on what those results show.
 Rules:
 - Only report a rating you actually read on a web page in your search results, and give that page's exact URL.
 - The rating must be for this product, not a different model or a similar item.
