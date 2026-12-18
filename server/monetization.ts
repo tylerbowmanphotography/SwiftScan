@@ -214,6 +214,19 @@ export function isUnlimitedEmail(email: string | null | undefined): boolean {
 // Apple renewals can land a little after the old period ends; don't drop Pro in that gap.
 const APPLE_EXPIRY_SLACK_MS = 6 * 3600_000;
 
+/**
+ * Where an active Pro comes from, so apps only offer the matching "manage" screen.
+ * "owner" = unlimited account, "pass" = weekend pass or trial (nothing to manage).
+ */
+export async function proSourceFor(email: string): Promise<"apple" | "stripe" | "owner" | "pass"> {
+  if (isUnlimitedEmail(email)) return "owner";
+  try {
+    const rec = await getStore()?.get<ProRecord>(`pro:${email}`);
+    if (rec && proRecordActive(rec)) return rec.source === "apple" ? "apple" : "stripe";
+  } catch {}
+  return "pass";
+}
+
 export function proRecordActive(rec: ProRecord | null | undefined, now = Date.now()): boolean {
   if (!rec) return false;
   // Apple: trust the period end we verified, in case a cancel/expire notification never arrives.
@@ -666,7 +679,7 @@ export function registerMonetizationRoutes(app: Express) {
       },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
-      user: email ? { email, isPro: usage.isPro, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,
+      user: email ? { email, isPro: usage.isPro, proSource: usage.isPro ? await proSourceFor(email) : null, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,
       usage,
     });
   });

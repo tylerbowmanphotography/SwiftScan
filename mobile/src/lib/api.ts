@@ -22,6 +22,8 @@ export interface Usage {
 export interface AccountUser {
   email: string;
   isPro: boolean;
+  /** Where Pro comes from: only "apple" has an App Store subscription to manage. */
+  proSource?: 'apple' | 'stripe' | 'owner' | 'pass' | null;
   /** Owner account: can see usage stats. */
   isAdmin?: boolean;
 }

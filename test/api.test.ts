@@ -264,6 +264,7 @@ test("checkout requires sign-in and is linked to the user's email; webhook sets/
 
   assert.equal((await c.post("/api/billing-portal")).status, 404); // no subscription yet
   assert.equal((await c.get("/api/config")).json.user.isPro, false);
+  assert.equal((await c.get("/api/config")).json.user.proSource, null);
 
   // bad signature
   assert.equal((await webhook(c, { id: "evt_bad", type: "x", data: { object: {} } }, "whsec_wrong")).status, 400);
@@ -279,6 +280,7 @@ test("checkout requires sign-in and is linked to the user's email; webhook sets/
   const cfg = await phone.get("/api/config");
   assert.equal(cfg.json.user.isPro, true);
   assert.equal(cfg.json.usage.isPro, true);
+  assert.equal(cfg.json.user.proSource, "stripe");
   assert.equal(cfg.json.usage.exhausted, false);
   assert.equal((await phone.post("/api/checkout")).status, 409);
 
@@ -1040,5 +1042,25 @@ test("price and coupon emails keep the Amazon associate tag and add eBay partner
   } finally {
     if (prev === undefined) delete process.env.EBAY_CAMPAIGN_ID;
     else process.env.EBAY_CAMPAIGN_ID = prev;
+  }
+});
+
+test("proSource: Apple records say apple, owner accounts say owner", async () => {
+  const mon = await import("../server/monetization");
+  const { MemoryStore, setStoreForTests } = await import("../server/db");
+  const db = new MemoryStore();
+  setStoreForTests(db);
+  try {
+    await db.set("pro:a@example.com", { status: "active", source: "apple", periodEnd: Date.now() + 86400000, updatedAt: 1 });
+    assert.equal(await mon.proSourceFor("a@example.com"), "apple");
+    await db.set("pro:s@example.com", { status: "active", updatedAt: 1 });
+    assert.equal(await mon.proSourceFor("s@example.com"), "stripe");
+    assert.equal(await mon.proSourceFor("nobody@example.com"), "pass");
+    const prev = process.env.UNLIMITED_EMAILS;
+    process.env.UNLIMITED_EMAILS = "owner@example.com";
+    if (mon.isUnlimitedEmail("owner@example.com")) assert.equal(await mon.proSourceFor("owner@example.com"), "owner");
+    process.env.UNLIMITED_EMAILS = prev;
+  } finally {
+    setStoreForTests(null);
   }
 });

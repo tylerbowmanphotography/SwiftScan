@@ -1,3 +1,4 @@
+import { ManagePro } from '../components/ManagePro';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -28,7 +29,7 @@ export default function ProScreen() {
   const { user, usage } = useApp();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { available, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore, manage } = useIap();
+  const { available, product, monthlyProduct, annualProduct, loadingProduct, busy, buy, restore } = useIap();
   const [plan, setPlan] = useState<'annual' | 'monthly'>('annual');
   const isPro = !!(user?.isPro || usage?.isPro);
   const atLimit = params.limit === '1' || usage?.remaining === 0;
@@ -103,8 +104,7 @@ export default function ProScreen() {
       {isPro ? (
         <Card style={{ gap: 12 }}>
           <Text style={styles.perkTitle}>You have SwiftScan Pro</Text>
-          <Text style={styles.muted}>If you subscribed on iPhone, you can change or cancel it in your Apple ID subscriptions.</Text>
-          <SecondaryButton title="Manage subscription" onPress={manage} icon={<Ionicons name="settings-outline" size={18} color={colors.textMuted} />} />
+          <ManagePro user={user} />
         </Card>
       ) : !available ? (
         <Card>

@@ -1,3 +1,4 @@
+import { ManagePro } from '../components/ManagePro';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
@@ -122,7 +123,7 @@ export default function AccountScreen() {
             </View>
             {!user.isPro && usage?.remaining != null ? <Text style={styles.muted}>{usage.remaining} free scans left today.</Text> : null}
             {user.isPro ? (
-              <SecondaryButton title="Manage subscription" onPress={iap.manage} icon={<Ionicons name="settings-outline" size={18} color={colors.textMuted} />} />
+              <ManagePro user={user} />
             ) : iap.available ? (
               <PrimaryButton title="Go Pro · unlimited scans" onPress={() => router.push('/pro')} icon={<Ionicons name="sparkles" size={18} color="#fff" />} />
             ) : null}

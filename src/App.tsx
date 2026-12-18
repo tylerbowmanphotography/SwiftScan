@@ -82,7 +82,7 @@ import {
 } from './utils/imageValidation';
 import {
   scanFetch, loadConfig, verifyCheckout, fetchServerItems, pushServerItems, saveServerAlert, removeServerAlert,
-  captureReferral, applyReferral,
+  captureReferral, applyReferral, openBillingPortal,
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
 import { parseReceipts, RECEIPT_STORAGE_KEY, SAVE_RECEIPT_EVENT, type ReceiptSeed } from './utils/receipts';
@@ -201,6 +201,22 @@ export default function App() {
       }
       refreshConfig().then((cfg) => {
         if (cfg?.user) applyReferral(refParam).catch(() => {});
+      });
+    }
+    // ?billing=1 (from the iPhone app): open the Stripe billing portal, signing in first if needed.
+    if (params.get('billing') === '1') {
+      params.delete('billing');
+      const rest = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
+      refreshConfig().then((cfg) => {
+        if (!cfg?.user) {
+          setAccountModal({ reason: 'Sign in to manage your SwiftScan Pro billing.' });
+          return;
+        }
+        openBillingPortal().then((r) => {
+          if (r.url) window.location.assign(r.url);
+          else setErrorMessage(r.error || 'Could not open billing right now.');
+        });
       });
     }
     // Returning from Stripe Checkout
