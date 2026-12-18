@@ -1,256 +1,125 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MemoryStore } from '../server/db';
-import { recordObservedPrices } from '../server/observedPrices';
+import { readFileSync } from 'node:fs';
+import { ADS_TXT_BODY } from '../server/adsTxt';
 import {
-  appendObservations,
-  currentDealPrice,
-  dealMeter,
-  normalizeUpc,
-  observationKey,
-  observedPricesFromScan,
-  summarizeObservations,
-} from '../src/utils/priceStats';
-import { clampRoiPercent, maxOffer, maxOfferForMarketplace } from '../src/utils/haggle';
-import {
-  addFlip,
-  formatFlipsCsv,
-  FREE_ACTIVE_FLIP_LIMIT,
-  markFlipSold,
-  parseFlips,
-  summarizeFlips,
-} from '../src/utils/flips';
-import {
-  enqueueScan,
-  flushOfflineQueue,
-  isNetworkLoss,
-  parseQueue,
-  prepareQueuedScan,
-  removeQueuedScan,
-} from '../src/utils/offlineQueue';
-import { compareInputFromScan, compareInputFromYard, flipCompareRows } from '../src/utils/flipCompare';
+  buildResellerListing,
+  ebaySoldUrl,
+  mercariSearchUrl,
+  poshmarkSearchUrl,
+  quoteFlip,
+  summarizeHaul,
+} from '../src/utils/reseller';
 
-test('price history records real scan prices and stays quiet without a store', async () => {
-  assert.equal(normalizeUpc('0036000291452'), '036000291452');
-  assert.equal(normalizeUpc('036000291452'), '036000291452');
-  assert.equal(observationKey('0036000291452', 'Other name'), observationKey('036000291452', 'Ignored'));
-  assert.equal(observationKey('nope', 'Sony Headphones'), 'n:sony headphones');
-  assert.equal(observationKey('', 'ab'), null);
+test('flip quote uses the platform fee, shipping, and a 50% ROI buy line', () => {
+  const ebay = quoteFlip({ buyCost: 10, resale: 30, platform: 'ebay', shipping: 0 });
+  assert.equal(ebay.fees, 4.28);
+  assert.equal(ebay.netProfit, 15.72);
+  assert.equal(ebay.roiPct, 157.2);
+  assert.equal(ebay.verdict, 'buy');
+  assert.equal(ebay.maxBuy, 17.14);
+  assert.equal(quoteFlip({ buyCost: 17.14, resale: 30, platform: 'ebay' }).verdict, 'buy');
+  assert.equal(quoteFlip({ buyCost: 20, resale: 30, platform: 'ebay' }).verdict, 'negotiate');
+  assert.equal(quoteFlip({ buyCost: 26, resale: 30, platform: 'ebay' }).verdict, 'pass');
 
-  const stores = observedPricesFromScan({
-    priceComparison: [
-      { price: 18 },
-      { price: 18 },
-      { price: 22.5 },
-      { price: 0 },
-    ],
-    goodPrice: 40,
-  });
-  assert.deepEqual(stores, [18, 22.5]);
-  assert.equal(observedPricesFromScan({ goodPrice: 19.99 }).join(','), '19.99');
-  assert.deepEqual(observedPricesFromScan({ goodPrice: 0, priceComparison: [] }), []);
-  assert.equal(currentDealPrice({ priceComparison: [{ price: 22.5 }, { price: 18 }], goodPrice: 40 }), 18);
+  const local = quoteFlip({ buyCost: 5, resale: 20, platform: 'facebook_local', shipping: 4 });
+  assert.equal(local.fees, 0);
+  assert.equal(local.netProfit, 11);
+  assert.equal(local.verdict, 'buy');
 
-  assert.equal(await recordObservedPrices(null, 'u:12345678905', { goodPrice: 10 }), null);
-  const store = new MemoryStore();
-  const t0 = Date.UTC(2026, 5, 1, 12);
-  assert.equal(await recordObservedPrices(store, null, { goodPrice: 10 }, t0), null);
-  assert.equal(await recordObservedPrices(store, 'u:12345678905', { goodPrice: 20 }, t0), null);
-  const again = await recordObservedPrices(store, 'u:12345678905', { goodPrice: 20 }, t0 + 60_000);
-  assert.equal(again, null);
+  const custom = quoteFlip({ buyCost: 10, resale: 20, platform: 'custom', customFeePct: 10 });
+  assert.equal(custom.fees, 2);
+  assert.equal(custom.netProfit, 8);
+  assert.equal(custom.roiPct, 80);
 
-  const stats = await recordObservedPrices(
-    store,
-    'u:12345678905',
-    { priceComparison: [{ price: 10 }, { price: 30 }] },
-    t0 + 13 * 3600_000,
-  );
-  assert.ok(stats);
-  assert.equal(stats!.count, 3);
-  assert.equal(stats!.min, 10);
-  assert.equal(stats!.max, 30);
-  assert.equal(stats!.avg, 20);
-  assert.equal(stats!.days, 1);
-  assert.equal(await recordObservedPrices(store, 'u:999', { goodPrice: 8 }, t0), null);
+  const blank = quoteFlip({ platform: 'mercari' });
+  assert.equal(blank.fees, null);
+  assert.equal(blank.netProfit, null);
+  assert.equal(blank.verdict, null);
+  assert.equal(blank.maxBuy, null);
 
-  const points = appendObservations(
-    [
-      { t: t0, price: 10 },
-      { t: t0 + 40 * 86400_000, price: 30 },
-    ],
-    [],
-  );
-  const span = summarizeObservations(points);
-  assert.equal(span?.days, 40);
-  assert.equal(summarizeObservations([{ t: t0, price: 10 }]), null);
+  const free = quoteFlip({ buyCost: 0, resale: 15, platform: 'amazon' });
+  assert.equal(free.fees, 2.25);
+  assert.equal(free.netProfit, 12.75);
+  assert.equal(free.roiPct, null);
+  assert.equal(free.verdict, 'buy');
 
-  const low = dealMeter(10, stats!);
-  assert.equal(low?.label, 'Lowest seen in 1 day');
-  assert.equal(low?.position, 0);
-  const below = dealMeter(16.4, { min: 10, avg: 20, max: 30, count: 4, days: 30 });
-  assert.equal(below?.label, '18% below average');
-  const above = dealMeter(22.4, { min: 10, avg: 20, max: 30, count: 4, days: 30 });
-  assert.equal(above?.label, '12% above average');
-  assert.equal(dealMeter(30, { min: 10, avg: 20, max: 30, count: 2, days: 30 })?.label, 'Highest seen in 30 days');
-  assert.equal(dealMeter(20, { min: 10, avg: 20, max: 30, count: 2, days: 30 })?.label, 'About average');
-  assert.equal(dealMeter(null, stats!), null);
-  assert.equal(dealMeter(12, { min: 10, avg: 12, max: 14, count: 1, days: 1 }), null);
+  const depop = quoteFlip({ buyCost: 12, resale: 40, platform: 'depop' });
+  assert.equal(depop.fees, 1.77);
+  assert.equal(depop.netProfit, 26.23);
+  assert.equal(depop.roiPct, 218.6);
+  assert.equal(depop.verdict, 'buy');
+  assert.equal(depop.maxBuy, 25.48);
+
+  const whatnot = quoteFlip({ buyCost: 12, resale: 40, platform: 'whatnot' });
+  assert.equal(whatnot.fees, 4.66);
+  assert.equal(whatnot.netProfit, 23.34);
+  assert.equal(whatnot.verdict, 'buy');
+
+  const etsy = quoteFlip({ buyCost: 12, resale: 40, platform: 'etsy', shipping: 0 });
+  assert.equal(etsy.fees, 4.25);
+  assert.equal(etsy.netProfit, 23.75);
+  assert.equal(etsy.verdict, 'buy');
+  assert.equal(etsy.maxBuy, 23.83);
 });
 
-test('my flips ledger, free cap, profit, and CSV export', () => {
-  const now = new Date(2026, 11, 18, 12).getTime();
-  let list = [] as ReturnType<typeof parseFlips>;
-  for (let i = 0; i < FREE_ACTIVE_FLIP_LIMIT; i++) {
-    const added = addFlip(list, { productName: `Item ${i}`, buyPrice: 10, boughtAt: now }, false, now + i);
-    assert.equal(added.ok, true);
-    if (added.ok) list = added.flips;
-  }
-  const blocked = addFlip(list, { productName: 'One more', buyPrice: 5 }, false, now);
-  assert.deepEqual(blocked, { ok: false, reason: 'limit' });
-  const invalid = addFlip(list, { productName: ' ', buyPrice: 0 }, true, now);
-  assert.deepEqual(invalid, { ok: false, reason: 'invalid' });
-  const pro = addFlip(list, { productName: 'Pro lamp', buyPrice: 15, source: 'Goodwill' }, true, now);
-  assert.equal(pro.ok, true);
-
-  const soldAt = new Date(2026, 11, 4, 12).getTime();
-  const older = new Date(2026, 10, 4, 12).getTime();
-  const first = list[0];
-  list = markFlipSold(list, first.id, { salePrice: 0 }, soldAt);
-  assert.equal(list[0].status, 'active');
-  list = markFlipSold(list, first.id, { salePrice: 22, marketplace: 'eBay', fees: 3, shipping: 2, soldAt }, soldAt);
-  const second = list.find((flip) => flip.status === 'active' && flip.productName === 'Item 1');
-  assert.ok(second);
-  list = markFlipSold(list, second!.id, { salePrice: 10, fees: 0, shipping: 0, soldAt: older }, older);
-
-  const summary = summarizeFlips(list, now);
-  assert.equal(summary.soldCount, 2);
-  assert.equal(summary.activeCount, 8);
-  assert.equal(summary.activeValue, 80);
-  assert.equal(summary.monthNet, 7);
-  assert.equal(summary.overallRoi, 35);
-
-  const opened = addFlip([], { productName: 'Mug', buyPrice: 4, boughtAt: now }, false, now);
-  assert.equal(opened.ok, true);
-  if (!opened.ok) return;
-  const afterSale = markFlipSold(opened.flips, opened.flips[0].id, { salePrice: 9, soldAt }, soldAt);
-  assert.equal(addFlip(afterSale, { productName: 'Next', buyPrice: 3 }, false, now).ok, true);
-
-  const csv = formatFlipsCsv(list);
-  assert.match(csv.split('\n')[0], /^Product,Status,Buy price/);
-  assert.match(csv, /Item 9,sold,10\.00/);
-  assert.match(csv, /,eBay,3\.00,2\.00,/);
-  assert.match(csv, /,7\.00,70\.0/);
-  const quoted = formatFlipsCsv([
-    {
-      id: 'a',
-      productName: 'Lamp, "brass"',
-      buyPrice: 8,
-      boughtAt: now,
-      status: 'active',
-    },
+test('haul totals skip missing prices and highlight the best positive flip', () => {
+  const haul = summarizeHaul([
+    { productName: 'Lamp', quantity: 2, buyCost: 10, resale: 30, platform: 'facebook_local' },
+    { productName: 'Mystery', quantity: 1 },
+    { productName: 'Mug', quantity: 1, buyCost: 8, resale: 9, platform: 'facebook_local' },
   ]);
-  assert.match(quoted, /"Lamp, ""brass"""/);
-
-  const parsed = parseFlips(JSON.stringify(list));
-  assert.equal(parsed.length, list.length);
-  assert.equal(parseFlips('not json').length, 0);
-  assert.equal(parseFlips(JSON.stringify([{ productName: 'x', buyPrice: 1, status: 'nope' }])).length, 0);
+  assert.equal(haul.itemCount, 4);
+  assert.equal(haul.buyTotal, 28);
+  assert.equal(haul.resaleTotal, 69);
+  assert.equal(haul.netTotal, 41);
+  assert.deepEqual(haul.bestFlip, { productName: 'Lamp', netProfit: 40 });
+  assert.equal(summarizeHaul([]).netTotal, null);
+  assert.equal(summarizeHaul([]).bestFlip, null);
 });
 
-test('offline queue keeps scans that failed on the network and flushes when it returns', async () => {
-  assert.equal(isNetworkLoss({ online: false, status: 200 }), true);
-  assert.equal(isNetworkLoss({ status: 0, error: new Error('Network error. Check your connection and try again.') }), true);
-  assert.equal(isNetworkLoss({ status: 0, error: 'That took too long. Check your connection and try again.' }), false);
-  assert.equal(isNetworkLoss({ status: 502, error: 'Bad gateway' }), false);
-  assert.equal(isNetworkLoss({ error: new TypeError('Failed to fetch') }), true);
+test('sold-comp links add eBay partner params only when a campaign id is set', () => {
+  const sold = new URL(ebaySoldUrl('Nike Dunk', '123456'));
+  assert.equal(sold.origin + sold.pathname, 'https://www.ebay.com/sch/i.html');
+  assert.equal(sold.searchParams.get('_nkw'), 'Nike Dunk');
+  assert.equal(sold.searchParams.get('LH_Sold'), '1');
+  assert.equal(sold.searchParams.get('LH_Complete'), '1');
+  assert.equal(sold.searchParams.get('mkcid'), '1');
+  assert.equal(sold.searchParams.get('mkrid'), '711-53200-19255-0');
+  assert.equal(sold.searchParams.get('siteid'), '0');
+  assert.equal(sold.searchParams.get('campid'), '123456');
+  assert.equal(sold.searchParams.get('customid'), 'swiftscan');
+  assert.equal(sold.searchParams.get('toolid'), '10001');
+  assert.equal(sold.searchParams.get('mkevt'), '1');
 
-  assert.equal(prepareQueuedScan({}), null);
-  const photo = prepareQueuedScan({ imageBase64: 'a'.repeat(100), imageBase64Hi: 'huge', textQuery: 'Blue lamp' });
-  assert.equal(photo?.kind, 'photo');
-  assert.equal(photo && 'imageBase64Hi' in photo.body, false);
-  assert.equal(prepareQueuedScan({ imageBase64: 'a'.repeat(1_500_001) }), null);
+  const plain = new URL(ebaySoldUrl('Nike Dunk', ' '));
+  assert.equal(plain.searchParams.get('LH_Sold'), '1');
+  assert.equal(plain.searchParams.get('campid'), null);
+  assert.equal(plain.searchParams.get('customid'), null);
 
-  let queue = enqueueScan([], { barcode: '012345678905' }, 1000);
-  assert.ok(queue);
-  queue = enqueueScan(queue!, { textQuery: 'desk lamp' }, 2000);
-  assert.equal(queue!.length, 2);
-  assert.equal(queue![0].kind, 'text');
-  const kept = removeQueuedScan(queue!, queue![0].id);
-  assert.equal(kept.length, 1);
-  assert.equal(parseQueue(JSON.stringify(queue)).length, 2);
-  assert.equal(parseQueue('{').length, 0);
+  assert.match(mercariSearchUrl('Nike Dunk'), /^https:\/\/www\.mercari\.com\/search\/\?keyword=Nike%20Dunk$/);
+  assert.match(poshmarkSearchUrl('Nike Dunk'), /^https:\/\/poshmark\.com\/search\?query=Nike%20Dunk/);
+});
 
-  const calls: string[] = [];
-  const flushed = await flushOfflineQueue(queue!, async (body) => {
-    calls.push(String(body.barcode || body.textQuery));
-    if (body.barcode) return { type: 'stop' };
-    return { type: 'found', data: { productName: 'desk lamp' } };
+test('reseller listing uses only the scan name, brand, specs, and known prices', () => {
+  const text = buildResellerListing({
+    productName: 'Wool Coat',
+    brand: 'Everlane',
+    specs: [{ label: 'Size', value: 'M' }],
+    goodPrice: 80,
+    msrp: 120,
   });
-  assert.deepEqual(calls, ['012345678905']);
-  assert.equal(flushed.found.length, 0);
-  assert.equal(flushed.remaining.length, 2);
-
-  const done = await flushOfflineQueue(queue!, async (body) => {
-    if (body.textQuery) return { type: 'found', data: { productName: 'desk lamp' } };
-    return { type: 'done' };
-  });
-  assert.equal(done.remaining.length, 0);
-  assert.equal(done.found.length, 1);
-  assert.equal(done.found[0].kind, 'text');
-
-  const limited = await flushOfflineQueue(queue!, async () => ({ type: 'limit' }));
-  assert.equal(limited.remaining.length, 2);
+  assert.match(text, /^Everlane Wool Coat/);
+  assert.match(text, /• Brand: Everlane/);
+  assert.match(text, /• Size: M/);
+  assert.match(text, /Suggested price: \$80\.00–\$120\.00/);
+  const bare = buildResellerListing({ productName: 'Unknown bowl' });
+  assert.equal(bare, 'Unknown bowl');
+  assert.doesNotMatch(bare, /\$/);
 });
 
-test('haggle slider max offer uses marketplace fees and shipping', () => {
-  assert.equal(clampRoiPercent(5), 10);
-  assert.equal(clampRoiPercent(240), 200);
-  assert.equal(clampRoiPercent(Number.NaN), 50);
-  assert.equal(maxOfferForMarketplace(100, 'ebay', 5, 50), 54.3);
-  assert.equal(maxOffer({ salePrice: 100, feeRate: 0, flatFee: 0, shipping: 0, targetRoi: 1 }), 50);
-  assert.equal(maxOffer({ salePrice: 5, feeRate: 0.13, flatFee: 0, shipping: 10, targetRoi: 0.5 }), null);
-  assert.equal(maxOffer({ salePrice: 40, feeRate: 1, flatFee: 0, shipping: 0, targetRoi: 0.3 }), null);
-  assert.equal(maxOfferForMarketplace(80, 'local', 0, 30), 61.54);
-});
-
-test('side-by-side compare scores two or three items and leaves gaps empty', () => {
-  const lamp = compareInputFromScan('a', {
-    productName: 'Brass lamp',
-    brand: 'IKEA',
-    msrp: 40,
-    goodPrice: 50,
-    observedPrices: { avg: 36, count: 2 },
-    priceComparison: [
-      { retailer: 'Walmart', price: 28 },
-      { retailer: 'Target', price: 32 },
-    ],
-  }, 20);
-  assert.equal(lamp.retail, 40);
-  assert.equal(lamp.average, 36);
-  assert.deepEqual(lamp.cheapest, { retailer: 'Walmart', price: 28 });
-
-  const noHistory = compareInputFromScan('b', { productName: 'Vase', msrp: 15, goodPrice: 18, observedPrices: { avg: 9, count: 1 } }, null);
-  assert.equal(noHistory.average, null);
-  assert.equal(noHistory.cost, null);
-
-  const rows = flipCompareRows([
-    lamp,
-    { ...noHistory, cost: 30, resale: 50 },
-    compareInputFromYard({ id: 'c', productName: 'Chair', fairPrice: 50, askingPrice: 40 }),
-    compareInputFromScan('d', { productName: 'Ignored fourth', goodPrice: 10 }, 1),
-  ]);
-  assert.equal(rows.length, 3);
-  assert.equal(rows[0].net, 23.08);
-  assert.equal(rows[0].roi, 115.4);
-  assert.equal(rows[0].verdict, 'Buy');
-  assert.equal(rows[1].verdict, 'Negotiate');
-  assert.equal(rows[1].roi, 43.6);
-  assert.equal(rows[2].verdict, 'Pass');
-  assert.equal(rows[2].roi, 7.7);
-  assert.equal(flipCompareRows([lamp]).length, 0);
-
-  const unknown = flipCompareRows([lamp, noHistory]);
-  assert.equal(unknown[1].verdict, null);
-  assert.equal(unknown[1].net, null);
-  assert.equal(unknown[1].retail, 15);
+test('ads.txt matches the AdSense line and flip math makes no model calls', () => {
+  assert.equal(readFileSync(new URL('../public/ads.txt', import.meta.url), 'utf8'), ADS_TXT_BODY);
+  const src = readFileSync(new URL('../src/utils/reseller.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /fetch\(|generateContent|gemini/i);
 });

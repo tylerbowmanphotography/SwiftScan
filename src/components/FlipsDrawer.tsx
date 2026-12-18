@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Scale, Wallet, X } from 'lucide-react';
-import { HaggleCard } from './HaggleCard';
 import { formatUsd } from '../utils/money';
-import { MARKETPLACES } from '../utils/haggle';
+import { FLIP_PLATFORMS } from '../utils/reseller';
 import {
   addFlip,
   formatDateInput,
@@ -247,7 +246,6 @@ export const FlipsDrawer: React.FC<FlipsDrawerProps> = ({
             ))
           )}
 
-          <HaggleCard key={String(expected ?? name)} defaultSale={expected} />
         </div>
 
         <div className="space-y-2 border-t border-slate-200 p-4 dark:border-white/10">
@@ -294,8 +292,8 @@ function SellForm({ onSave, onCancel }: { onSave: (sold: { salePrice: number; ma
     <div className="space-y-2">
       <input value={sale} onChange={(e) => setSale(e.target.value)} inputMode="decimal" placeholder="Sale price" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold dark:border-white/10 dark:bg-ink-950 dark:text-white" />
       <select value={market} onChange={(e) => setMarket(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold dark:border-white/10 dark:bg-ink-950 dark:text-white">
-        {MARKETPLACES.map((item) => (
-          <option key={item.id}>{item.name}</option>
+        {FLIP_PLATFORMS.filter((item) => item.id !== 'custom').map((item) => (
+          <option key={item.id}>{item.label}</option>
         ))}
       </select>
       <div className="grid grid-cols-2 gap-2">

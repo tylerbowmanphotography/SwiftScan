@@ -9,12 +9,17 @@ import {
   removeYardSaleItem,
   summarizeYardSale,
   updateYardAsking,
+  updateYardFlip,
   updateYardQuantity,
   yardSaleItemFromScan,
   yardSaleScanGate,
+  buildHaulCard,
+  formatHaulCardText,
   MAX_YARD_ITEMS,
   MAX_YARD_QTY,
+  type YardSaleItem,
 } from '../src/utils/yardSale';
+import { buildHaulCard as mobileHaulCard, formatHaulCardText as mobileHaulText } from '../mobile/src/lib/yardSale';
 import type { ProductScanResult } from '../src/types';
 
 function makeScan(partial: Partial<ProductScanResult> & { productName: string }): ProductScanResult {
@@ -78,10 +83,15 @@ test('yard sale fair price is only the scan good price, and unknown prices stay 
   assert.doesNotMatch(text, /\$22/);
 
   const csv = formatYardSaleCsv(list);
-  assert.match(csv, /^name,quantity,fair_price,asking_price,line_fair,line_asking/m);
-  assert.match(csv, /Ceramic Lamp,2,12\.50,10\.00,25\.00,20\.00/);
-  assert.match(csv, /Mystery Box,1,,,,/);
-  assert.doesNotMatch(csv, /Mystery Box,1,0/);
+  assert.match(csv, /^Item,Buy Cost,Est\. Resale,Platform,Fees,Est\. Net Profit,ROI %,Notes,Link/m);
+  assert.match(csv, /Ceramic Lamp x2,20\.00,25\.00,eBay,/);
+  assert.match(csv, /Mystery Box,,,,,,,,https:\/\/www\.ebay\.com\/sch\/i\.html/);
+  assert.doesNotMatch(csv, /Mystery Box,[^,\n]*0\.00/);
+  assert.equal(summary.buyTotal, 20);
+  assert.equal(summary.resaleTotal, 25);
+  assert.equal(summary.netTotal, 1.08);
+  assert.equal(summary.bestFlip?.productName, 'Ceramic Lamp');
+  assert.equal(summary.bestFlip?.netProfit, 1.08);
 });
 
 test('scanning the same name increases quantity and never replaces a known fair price with unknown', () => {
@@ -130,7 +140,7 @@ test('quantity, asking price, remove, and localStorage parse never invent prices
   assert.equal(parsed[1].fairPrice, undefined);
   assert.equal(parsed[1].quantity, 3);
   assert.equal(summarizeYardSale(parsed).fairTotal, 9);
-  assert.match(formatYardSaleCsv(parsed), /'=cmd,3,,,,/);
+  assert.match(formatYardSaleCsv(parsed), /'=cmd x3,/);
 
   assert.deepEqual(parseYardSaleItems('not json'), []);
   assert.deepEqual(parseYardSaleItems(null), []);
@@ -149,7 +159,69 @@ test('the list stops at the cap and an empty list has no fake zero total', () =>
   assert.equal(empty.itemCount, 0);
   assert.equal(empty.fairTotal, null);
   assert.equal(empty.askingTotal, null);
+  assert.equal(empty.buyTotal, null);
+  assert.equal(empty.netTotal, null);
+  assert.equal(empty.bestFlip, null);
   assert.equal(formatYardSaleText([]), 'SwiftScan yard sale\n0 items\nFair total: unknown\n');
+});
+
+test('thrift haul card matches the flip totals and the iPhone copy', () => {
+  const items: YardSaleItem[] = [
+    { id: 'a', productName: 'Jacket', fairPrice: 40, askingPrice: 8, quantity: 1, addedAt: 1 },
+    { id: 'b', productName: 'Mugs', fairPrice: 12, askingPrice: 2, quantity: 3, addedAt: 2 },
+    { id: 'c', productName: 'Lamp', fairPrice: 30, quantity: 1, addedAt: 3 },
+  ];
+  const card = buildHaulCard(items);
+  const summary = summarizeYardSale(items);
+  assert.equal(card.itemCount, 5);
+  assert.equal(card.totalPaid, summary.buyTotal);
+  assert.equal(card.resaleValue, summary.resaleTotal);
+  assert.equal(card.netProfit, summary.netTotal);
+  assert.equal(card.partial, true);
+  assert.deepEqual(card.bestFlip, summary.bestFlip ? { name: summary.bestFlip.productName, profit: summary.bestFlip.netProfit } : null);
+  const text = formatHaulCardText(card);
+  assert.match(text, /Today's Thrift Haul/);
+  assert.match(text, /Items scanned: 5/);
+  assert.match(text, /Best flip: Jacket/);
+  assert.match(text, /swiftscan\.store/);
+  assert.equal(text, mobileHaulText(card));
+  assert.deepEqual(mobileHaulCard(items), card);
+
+  const blank = buildHaulCard([{ id: 'x', productName: 'Unknown', quantity: 2, addedAt: 1 }]);
+  assert.equal(blank.totalPaid, null);
+  assert.equal(blank.resaleValue, null);
+  assert.equal(blank.netProfit, null);
+  assert.equal(blank.bestFlip, null);
+  assert.match(formatHaulCardText(blank), /add what you paid/);
+});
+
+test('flip fields survive a rescan and round-trip through local storage', () => {
+  const first = yardSaleItemFromScan(makeScan({ productName: 'Denim Jacket', goodPrice: 40 }), 1000)!;
+  let list = addYardSaleItem([], first);
+  list = updateYardFlip(list, first.id, {
+    buyCost: 12,
+    resalePrice: 40,
+    platform: 'poshmark',
+    shipping: 8,
+    customFeePct: null,
+    notes: 'small stain',
+  });
+  list = addYardSaleItem(list, yardSaleItemFromScan(makeScan({ productName: 'denim jacket' }), 2000)!);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].quantity, 2);
+  assert.equal(list[0].buyCost, 12);
+  assert.equal(list[0].platform, 'poshmark');
+  assert.equal(list[0].shipping, 8);
+  assert.equal(list[0].notes, 'small stain');
+  assert.equal(list[0].fairPrice, 40);
+
+  const parsed = parseYardSaleItems(JSON.stringify(list));
+  assert.equal(parsed[0].buyCost, 12);
+  assert.equal(parsed[0].platform, 'poshmark');
+  assert.equal(parsed[0].notes, 'small stain');
+  const summary = summarizeYardSale(parsed);
+  assert.equal(summary.buyTotal, 24);
+  assert.ok(summary.netTotal != null && summary.netTotal > 0);
 });
 
 test('free users can try yard sale until the same daily limit, and the module makes no model calls', () => {

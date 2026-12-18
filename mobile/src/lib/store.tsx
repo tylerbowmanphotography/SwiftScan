@@ -14,7 +14,9 @@ import {
   parseYardSaleItems,
   removeYardSaleItem,
   updateYardAsking,
+  updateYardFlip,
   updateYardQuantity,
+  type YardFlipPatch,
   yardSaleItemFromScan,
   YARD_SALE_STORAGE_KEY,
   type YardSaleItem,
@@ -55,6 +57,7 @@ interface AppState {
   addYardFromScan: (result: ProductScanResult) => void;
   updateYardQty: (id: string, quantity: number) => void;
   updateYardAsk: (id: string, askingPrice?: number) => void;
+  updateYardFlip: (id: string, patch: YardFlipPatch) => void;
   removeYardItem: (id: string) => void;
   clearYard: () => void;
   setFlips: (next: Flip[]) => void;
@@ -232,6 +235,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateYardAsk = useCallback((id: string, askingPrice?: number) => {
     setYard((prev) => updateYardAsking(prev, id, askingPrice));
   }, []);
+  const updateYardFlipState = useCallback((id: string, patch: YardFlipPatch) => {
+    setYard((prev) => updateYardFlip(prev, id, patch));
+  }, []);
   const removeYardItem = useCallback((id: string) => setYard((prev) => removeYardSaleItem(prev, id)), []);
   const clearYard = useCallback(() => setYard([]), []);
 
@@ -305,6 +311,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addYardFromScan,
       updateYardQty,
       updateYardAsk,
+      updateYardFlip: updateYardFlipState,
       removeYardItem,
       clearYard,
       setFlips,
@@ -339,6 +346,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addYardFromScan,
       updateYardQty,
       updateYardAsk,
+      updateYardFlipState,
       removeYardItem,
       clearYard,
       setFlips,

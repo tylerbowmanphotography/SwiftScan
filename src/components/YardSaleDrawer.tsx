@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
 import { Camera, Download, Search, Share2, Tags, Trash2, X } from 'lucide-react';
+import { shareHaulCard } from '../utils/haulCardImage';
+import { FlipCalculator } from './FlipCalculator';
+import { clientEbayCampaignId } from '../utils/affiliate';
 import {
+  buildHaulCard,
   formatYardSaleCsv,
   formatYardSaleText,
   summarizeYardSale,
+  type YardFlipPatch,
   type YardSaleItem,
 } from '../utils/yardSale';
 import { formatUsd } from '../utils/money';
@@ -17,6 +22,7 @@ interface YardSaleDrawerProps {
   scansLeft: number | null;
   onUpdateQuantity: (id: string, quantity: number) => void;
   onUpdateAsking: (id: string, price?: number) => void;
+  onUpdateFlip: (id: string, patch: YardFlipPatch) => void;
   onRemoveItem: (id: string) => void;
   onClear: () => void;
   onScanNext: () => void;
@@ -26,8 +32,8 @@ interface YardSaleDrawerProps {
   onCompare?: () => void;
 }
 
-const knownMoney = (v: number | null | undefined) =>
-  typeof v === 'number' && Number.isFinite(v) ? formatUsd(v) : 'Unknown';
+const haulMoney = (v: number | null | undefined) =>
+  typeof v === 'number' && Number.isFinite(v) ? formatUsd(v) : '—';
 
 export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   isOpen,
@@ -36,7 +42,7 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   isPro,
   scansLeft,
   onUpdateQuantity,
-  onUpdateAsking,
+  onUpdateFlip,
   onRemoveItem,
   onClear,
   onScanNext,
@@ -46,8 +52,21 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   onCompare,
 }) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const [csvTeaser, setCsvTeaser] = useState(false);
   if (!isOpen) return null;
   const summary = summarizeYardSale(items);
+
+  const shareHaul = async () => {
+    try {
+      const result = await shareHaulCard(buildHaulCard(items));
+      if (result === 'cancelled') return;
+      setShareNote(result === 'shared' ? 'Haul card shared' : 'Haul card saved');
+      window.setTimeout(() => setShareNote(null), 2000);
+    } catch {
+      setShareNote('Could not make the haul card');
+      window.setTimeout(() => setShareNote(null), 2000);
+    }
+  };
 
   const shareText = async () => {
     const text = formatYardSaleText(items);
@@ -70,7 +89,12 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   };
 
   const downloadCsv = () => {
-    const csv = formatYardSaleCsv(items);
+    if (!isPro) {
+      setCsvTeaser(true);
+      return;
+    }
+    setCsvTeaser(false);
+    const csv = formatYardSaleCsv(items, { ebayCampaignId: clientEbayCampaignId() });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -154,25 +178,31 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
             <>
               <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-ink-900" aria-live="polite">
                 <p className="text-xs font-extrabold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  {summary.itemCount} {summary.itemCount === 1 ? 'item' : 'items'}
+                  Haul summary · {summary.itemCount} {summary.itemCount === 1 ? 'item' : 'items'} scanned
                 </p>
                 <div className="grid grid-cols-2 gap-3 border-t border-slate-200/80 pt-2 dark:border-white/10">
                   <div>
-                    <p className="text-[11px] font-bold uppercase text-slate-400">Fair total</p>
-                    <p className="text-xl font-black text-pink-700 dark:text-pink-300">{knownMoney(summary.fairTotal)}</p>
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Total buy cost</p>
+                    <p className="text-xl font-black text-slate-900 dark:text-white">{haulMoney(summary.buyTotal)}</p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-bold uppercase text-slate-400">Asking total</p>
-                    <p className="text-xl font-black text-slate-900 dark:text-white">{knownMoney(summary.askingTotal)}</p>
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Est. resale</p>
+                    <p className="text-xl font-black text-slate-900 dark:text-white">{haulMoney(summary.resaleTotal)}</p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Est. net profit</p>
+                    <p className="text-xl font-black text-pink-700 dark:text-pink-300">{haulMoney(summary.netTotal)}</p>
                   </div>
                 </div>
+                {summary.bestFlip && (
+                  <p className="rounded-xl bg-pink-100 px-3 py-2 text-sm font-extrabold text-pink-800 dark:bg-pink-950/50 dark:text-pink-200">
+                    Best flip: {summary.bestFlip.productName} · {formatUsd(summary.bestFlip.netProfit)}
+                  </p>
+                )}
                 <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Fair prices come from each item&rsquo;s price check.
+                  Resale starts from each scan&rsquo;s fair price. Profit uses the buy cost, platform fees, and shipping on that row.
                   {summary.unknownCount > 0
-                    ? ` ${summary.unknownCount} ${summary.unknownCount === 1 ? 'item has' : 'items have'} no fair price and ${summary.unknownCount === 1 ? 'is' : 'are'} left out of the fair total.`
-                    : ' Unknown prices are left out of the total.'}
-                  {summary.askingTotal != null && summary.items.some((row) => row.lineAsking == null)
-                    ? ' Asking total counts only rows with an asking price.'
+                    ? ` ${summary.unknownCount} ${summary.unknownCount === 1 ? 'item has' : 'items have'} no fair price and ${summary.unknownCount === 1 ? 'is' : 'are'} left out until you type a resale price.`
                     : ''}
                 </p>
               </div>
@@ -208,58 +238,50 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-sm font-extrabold text-pink-700 dark:text-pink-300">
-                    Fair {item.fairPrice == null ? 'unknown' : formatUsd(item.fairPrice)}
-                    {item.lineFair != null && item.quantity > 1 ? ` · ${formatUsd(item.lineFair)} for ${item.quantity}` : ''}
-                  </p>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor={`yard-qty-${item.id}`} className="mb-1 block text-[11px] font-bold uppercase text-slate-400">
-                        Quantity
-                      </label>
-                      <input
-                        id={`yard-qty-${item.id}`}
-                        type="number"
-                        min={1}
-                        max={99}
-                        step={1}
-                        inputMode="numeric"
-                        value={String(item.quantity)}
-                        aria-label={`Quantity for ${item.productName}`}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (Number.isFinite(n) && n >= 1) onUpdateQuantity(item.id, n);
-                        }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900 dark:border-white/10 dark:bg-ink-950 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`yard-ask-${item.id}`} className="mb-1 block text-[11px] font-bold uppercase text-slate-400">
-                        Asking price
-                      </label>
-                      <input
-                        id={`yard-ask-${item.id}`}
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        inputMode="decimal"
-                        value={item.askingPrice !== undefined ? String(item.askingPrice) : ''}
-                        placeholder="Unknown"
-                        aria-label={`Asking price for ${item.productName}`}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          if (raw === '') {
-                            onUpdateAsking(item.id, undefined);
-                            return;
-                          }
-                          const n = Number(raw);
-                          if (Number.isFinite(n) && n > 0) onUpdateAsking(item.id, n);
-                        }}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900 placeholder:font-semibold placeholder:text-slate-400 dark:border-white/10 dark:bg-ink-950 dark:text-white"
-                      />
-                    </div>
+                  <div className="max-w-[8rem]">
+                    <label htmlFor={`yard-qty-${item.id}`} className="mb-1 block text-[11px] font-bold uppercase text-slate-400">
+                      Quantity
+                    </label>
+                    <input
+                      id={`yard-qty-${item.id}`}
+                      type="number"
+                      min={1}
+                      max={99}
+                      step={1}
+                      inputMode="numeric"
+                      value={String(item.quantity)}
+                      aria-label={`Quantity for ${item.productName}`}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        if (Number.isFinite(n) && n >= 1) onUpdateQuantity(item.id, n);
+                      }}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-900 dark:border-white/10 dark:bg-ink-950 dark:text-white"
+                    />
                   </div>
+
+                  <FlipCalculator
+                    embedded
+                    productName={item.productName}
+                    brand={item.brand}
+                    goodPrice={item.resalePrice ?? item.fairPrice}
+                    initial={{
+                      buyCost: item.buyCost ?? item.askingPrice,
+                      resalePrice: item.resalePrice ?? item.fairPrice,
+                      platform: item.platform,
+                      shipping: item.shipping,
+                      customFeePct: item.customFeePct,
+                    }}
+                    onChange={(draft) => onUpdateFlip(item.id, draft)}
+                  />
+                  <label className="block text-[11px] font-bold uppercase text-slate-400">
+                    Notes
+                    <input
+                      value={item.notes || ''}
+                      aria-label={`Notes for ${item.productName}`}
+                      onChange={(e) => onUpdateFlip(item.id, { notes: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold normal-case text-slate-900 dark:border-white/10 dark:bg-ink-950 dark:text-white"
+                    />
+                  </label>
                 </div>
               ))}
             </>
@@ -276,6 +298,15 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
             <button type="button" onClick={onScanNext} className="ss-btn-primary w-full py-2.5 text-sm">
               <Camera size={16} aria-hidden />
               Scan next item
+            </button>
+            <button
+              type="button"
+              onClick={shareHaul}
+              className="ss-btn-primary w-full py-2.5 text-sm"
+              aria-label="Share haul card image"
+            >
+              <Share2 size={15} aria-hidden />
+              Share haul card
             </button>
             <div className="flex gap-2">
               <button
@@ -297,6 +328,16 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
                 CSV
               </button>
             </div>
+            {csvTeaser && (
+              <div className="rounded-2xl border border-pink-200 bg-pink-50 px-3 py-3 text-sm text-pink-950 dark:border-pink-900/50 dark:bg-pink-950/40 dark:text-pink-100">
+                <p className="font-semibold">CSV export is included with Pro. It downloads this haul with buy cost, fees, profit, ROI, and links.</p>
+                {onGoPro && (
+                  <button type="button" onClick={onGoPro} className="mt-2 font-extrabold text-pink-700 underline dark:text-pink-300">
+                    Go Pro
+                  </button>
+                )}
+              </div>
+            )}
             <button
               type="button"
               onClick={onSearch}

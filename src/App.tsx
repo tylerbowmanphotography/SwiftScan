@@ -50,6 +50,7 @@ import {
   parseYardSaleItems,
   removeYardSaleItem,
   updateYardAsking,
+  updateYardFlip,
   updateYardQuantity,
   yardSaleItemFromScan,
   yardSaleItemId,
@@ -80,6 +81,7 @@ import {
 } from './utils/imageValidation';
 import {
   scanFetch, loadConfig, verifyCheckout, fetchServerItems, pushServerItems, saveServerAlert, removeServerAlert,
+  captureReferral, applyReferral,
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
 
@@ -180,8 +182,26 @@ export default function App() {
     window.addEventListener(USAGE_EVENT, onUsage);
     window.addEventListener(LIMIT_EVENT, onLimit);
 
-    // Returning from Stripe Checkout
+    // ?ref=CODE is saved before Stripe's return URL wipes the query string.
     const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get('ref') || '').trim().toLowerCase();
+    if (/^[a-z0-9]{4,12}$/.test(refParam)) {
+      try {
+        localStorage.setItem('ss_ref', refParam);
+      } catch {
+        /* private mode */
+      }
+      captureReferral(refParam).catch(() => {});
+      params.delete('ref');
+      const next = params.toString();
+      if (!params.get('checkout')) {
+        window.history.replaceState({}, '', window.location.pathname + (next ? `?${next}` : '') + window.location.hash);
+      }
+      refreshConfig().then((cfg) => {
+        if (cfg?.user) applyReferral(refParam).catch(() => {});
+      });
+    }
+    // Returning from Stripe Checkout
     const checkout = params.get('checkout');
     if (checkout) {
       const sessionId = params.get('session_id');
@@ -1310,6 +1330,8 @@ export default function App() {
         paidEnabled={!!appConfig?.paid.enabled}
         price={appConfig?.paid.price}
         annualPrice={appConfig?.paid.annualPrice}
+        weekendPass={appConfig?.paid.weekendPass}
+        plans={appConfig?.paid.plans}
         scanned={currentScanResult ? { name: currentScanResult.productName, imageUrl: lastCapturedImage || currentScanResult.identification?.imageUrl } : savedItems[0] ? { name: savedItems[0].scanResult.productName, imageUrl: savedItems[0].thumbnailUrl } : null}
         onClose={() => { setLimitModal(null); setErrorMessage(null); }}
         onSignInRequired={() => setAccountModal({ reason: 'Sign in with your email first so Pro follows you to any device.' })}
@@ -1396,6 +1418,7 @@ export default function App() {
         scansLeft={accountIsPro ? null : usage?.remaining ?? null}
         onUpdateQuantity={(id, quantity) => setYardItems((prev) => updateYardQuantity(prev, id, quantity))}
         onUpdateAsking={(id, price) => setYardItems((prev) => updateYardAsking(prev, id, price))}
+        onUpdateFlip={(id, patch) => setYardItems((prev) => updateYardFlip(prev, id, patch))}
         onRemoveItem={(id) => setYardItems((prev) => removeYardSaleItem(prev, id))}
         onClear={() => setYardItems([])}
         onScanNext={() => beginYardScan('camera')}

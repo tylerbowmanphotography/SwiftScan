@@ -49,13 +49,13 @@ import { toPublicError } from '../utils/publicError';
 import { storePageForRetailer } from '../data/stores';
 import { ReportIncorrectScanModal } from './ReportIncorrectScanModal';
 import { AdBanner } from './AdBanner';
+import { FlipCalculator } from './FlipCalculator';
 import { SaleCheckCard } from './SaleCheckCard';
 import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
 import { PurchaseCard } from './PurchaseCard';
 import { CompareModal } from './CompareModal';
 import { DealMeterCard } from './DealMeterCard';
-import { HaggleCard } from './HaggleCard';
 
 function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
   const fills = starFills(stars);
@@ -655,7 +655,16 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
       </div>
 
       <DealMeterCard result={result} />
-      <HaggleCard key={result.productName} defaultSale={typeof result.goodPrice === 'number' && result.goodPrice > 0 ? result.goodPrice : undefined} />
+      <div key={result.productName}>
+      <FlipCalculator
+        productName={result.productName}
+        brand={result.brand}
+        specs={result.keySpecs}
+        goodPrice={result.goodPrice}
+        msrp={result.msrp}
+        greatDealPrice={result.greatDealPrice}
+      />
+      </div>
 
       <SaleCheckCard result={result} onWatchPrice={onWatchPrice} prefill={salePrefill} onPrefillUsed={onSalePrefillUsed} />
       <BuyTimingCard result={result} />

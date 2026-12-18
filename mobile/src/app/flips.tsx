@@ -3,7 +3,6 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HaggleCard } from '../components/HaggleCard';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
 import {
   addFlip,
@@ -18,7 +17,7 @@ import {
   summarizeFlips,
   type Flip,
 } from '../lib/flips';
-import { MARKETPLACES } from '../lib/haggle';
+import { FLIP_PLATFORMS } from '../lib/reseller';
 import { useApp } from '../lib/store';
 import { money, radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
@@ -160,8 +159,6 @@ export default function FlipsScreen() {
         />
       ) : null}
 
-      <HaggleCard key={String(expected ?? name)} defaultSale={expected} />
-
       <SecondaryButton title="Compare scans" onPress={() => router.push('/flip-compare')} icon={<Ionicons name="git-compare-outline" size={18} color={colors.text} />} />
       {isPro ? (
         <PrimaryButton
@@ -192,7 +189,7 @@ function SellForm({ initialDate, onSave, onCancel }: { initialDate: string; onSa
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [sale, setSale] = useState('');
-  const [market, setMarket] = useState(MARKETPLACES[2].name);
+  const [market, setMarket] = useState('eBay');
   const [fees, setFees] = useState('');
   const [shipping, setShipping] = useState('');
   const [date, setDate] = useState(initialDate);
@@ -201,9 +198,9 @@ function SellForm({ initialDate, onSave, onCancel }: { initialDate: string; onSa
       <Text style={styles.itemTitle}>Mark sold</Text>
       <TextInput value={sale} onChangeText={setSale} keyboardType="decimal-pad" placeholder="Sale price" placeholderTextColor={colors.textFaint} style={styles.input} />
       <View style={styles.filters}>
-        {MARKETPLACES.map((item) => (
-          <Pressable key={item.id} onPress={() => setMarket(item.name)} style={[styles.filter, market === item.name && styles.filterOn]}>
-            <Text style={[styles.filterText, market === item.name && { color: '#fff' }]}>{item.name}</Text>
+        {FLIP_PLATFORMS.filter((item) => item.id !== 'custom').map((item) => (
+          <Pressable key={item.id} onPress={() => setMarket(item.label)} style={[styles.filter, market === item.label && styles.filterOn]}>
+            <Text style={[styles.filterText, market === item.label && { color: '#fff' }]}>{item.label}</Text>
           </Pressable>
         ))}
       </View>

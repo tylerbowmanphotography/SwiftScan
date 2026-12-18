@@ -20,6 +20,10 @@ const { MemoryStore, setStoreForTests } = await import("../server/db");
 const mono = await import("../server/monetization");
 const alertsMod = await import("../server/alerts");
 
+let sessionOwner = "pat@example.com";
+let sessionMode: string | undefined;
+let sessionMeta: Record<string, string> = {};
+
 const realStripe = new Stripe("sk_test_dummy");
 const stripeCalls: { checkout: any[]; portal: any[]; canceled: string[] } = { checkout: [], portal: [], canceled: [] };
 mono.setStripeForTests({
@@ -28,20 +32,28 @@ mono.setStripeForTests({
     retrieve: async (id: string) =>
       id === "price_annual_test"
         ? { id, unit_amount: 2999, currency: "usd", recurring: { interval: "year" } }
-        : { id, unit_amount: 499, currency: "usd", recurring: { interval: "month" } },
+        : id === "price_weekend_test"
+          ? { id, unit_amount: 199, currency: "usd" }
+          : { id, unit_amount: 499, currency: "usd", recurring: { interval: "month" } },
   },
   checkout: {
     sessions: {
       create: async (p: any) => (stripeCalls.checkout.push(p), { url: "https://checkout.stripe.test/c/1" }),
-      retrieve: async (id: string) => ({ id, status: "complete", payment_status: "paid", client_reference_id: sessionOwner, customer: "cus_1", subscription: "sub_1" }),
+      retrieve: async (id: string) => ({
+        id,
+        status: "complete",
+        payment_status: "paid",
+        ...(sessionMode ? { mode: sessionMode, metadata: sessionMeta } : {}),
+        client_reference_id: sessionOwner,
+        customer: "cus_1",
+        subscription: sessionMode === "payment" ? null : "sub_1",
+      }),
     },
   },
   billingPortal: { sessions: { create: async (p: any) => (stripeCalls.portal.push(p), { url: "https://billing.stripe.test/p/1" }) } },
   customers: { retrieve: async (id: string) => ({ id, email: "lookup@example.com" }) },
   subscriptions: { cancel: async (id: string) => (stripeCalls.canceled.push(id), { id, status: "canceled" }) },
 });
-let sessionOwner = "pat@example.com";
-
 // ---- mocked Resend (everything else goes to the real fetch, i.e. our local server) ----
 const sent: { to: string[]; subject: string; text: string }[] = [];
 const pushSent: any[] = [];
@@ -121,6 +133,9 @@ beforeEach(() => {
   stripeCalls.portal.length = 0;
   stripeCalls.canceled.length = 0;
   resendFails = false;
+  sessionMode = undefined;
+  sessionMeta = {};
+  sessionOwner = "pat@example.com";
 });
 
 // ---------------------------------------------------------------------------
@@ -323,6 +338,7 @@ test("account deletion: requires sign-in and confirmation, cancels Pro, removes 
   await c.put("/api/items", { items: [{ id: "a", timestamp: 1, scanResult: { productName: "Thing" } }] });
   assert.equal((await c.put("/api/alerts", { productName: "Thing", brand: "B", targetPrice: 10 })).status, 200);
   await db.set("pro:del@example.com", { status: "active", customerId: "cus_del", subscriptionId: "sub_del", updatedAt: 1 });
+  await db.set("weekend:del@example.com", { expiresAt: Date.now() + 1000, updatedAt: 1 });
   await db.set("cus_del", "x"); // unrelated key stays
   await db.set("cust:cus_del", "del@example.com");
 
@@ -330,7 +346,7 @@ test("account deletion: requires sign-in and confirmation, cancels Pro, removes 
   const r = await c.post("/api/account/delete", { confirm: true });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(stripeCalls.canceled, ["sub_del"]);
-  for (const k of ["user:del@example.com", "items:del@example.com", "pro:del@example.com", "cust:cus_del"]) {
+  for (const k of ["user:del@example.com", "items:del@example.com", "pro:del@example.com", "weekend:del@example.com", "cust:cus_del"]) {
     assert.equal(await db.get(k), null, k);
   }
   assert.deepEqual(await db.hgetall("alerts:del@example.com"), {});
@@ -543,6 +559,20 @@ appleMod.setAppleVerifierForTests({
   },
 });
 const notify = (c: Client, n: any) => c.post("/api/apple-notifications", { signedPayload: JSON.stringify(n) });
+
+test("apple iap: annual product is offered beside monthly and verifies as Pro", async () => {
+  const c = new Client();
+  const ids = (await c.get("/api/config")).json.iap.apple.productIds as string[];
+  assert.ok(ids.includes("store.swiftscan.app.pro.monthly"));
+  assert.ok(ids.includes("store.swiftscan.app.pro.annual"));
+  assert.ok(ids.indexOf("store.swiftscan.app.pro.monthly") < ids.indexOf("store.swiftscan.app.pro.annual"));
+  await signIn(c, "annual@example.com");
+  const ok = await c.post("/api/iap/apple", {
+    signedTransaction: JSON.stringify(fakeTx({ productId: "store.swiftscan.app.pro.annual", originalTransactionId: "otx-annual", transactionId: "tx-annual" })),
+  });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.usage.isPro, true);
+});
 
 test("apple iap: sign-in required, verified purchase grants Pro, one account per subscription", async () => {
   const c = new Client();
@@ -848,5 +878,158 @@ test("Skimlinks affiliate fallback: exposes skimlinksId in /api/config, wraps no
     setAffiliateConfig({});
     if (prevSkim === undefined) delete process.env.SKIMLINKS_PUBLISHER_ID;
     else process.env.SKIMLINKS_PUBLISHER_ID = prevSkim;
+  }
+});
+
+test("ads.txt is plain text with the AdSense publisher line", async () => {
+  const res = await realFetch(base + "/ads.txt");
+  assert.equal(res.status, 200);
+  const type = res.headers.get("content-type") || "";
+  assert.match(type, /text\/plain/);
+  assert.match(type, /charset=utf-8/i);
+  assert.equal(await res.text(), "google.com, pub-4192645455774507, DIRECT, f08c47fec0942fa0\n");
+});
+
+test("weekend pass: one-time checkout grants 48 hours of Pro; monthly stays a subscription", async () => {
+  const db = new MemoryStore();
+  setStoreForTests(db);
+  const c = new Client();
+  await signIn(c, "weekend@example.com");
+  const prev = process.env.STRIPE_WEEKEND_PASS_PRICE_ID;
+  try {
+    delete process.env.STRIPE_WEEKEND_PASS_PRICE_ID;
+    const unset = await c.get("/api/config");
+    assert.equal(unset.json.paid.plans.weekend, false);
+    assert.equal(unset.json.paid.weekendPass, null);
+    assert.equal(unset.json.paid.plans.monthly, true);
+
+    process.env.STRIPE_WEEKEND_PASS_PRICE_ID = "price_weekend_test";
+    const cfg = await c.get("/api/config");
+    assert.equal(cfg.json.paid.plans.weekend, true);
+    assert.equal(cfg.json.paid.plans.annual, false);
+    assert.deepEqual(cfg.json.paid.weekendPass, { amount: 1.99, currency: "usd", interval: null });
+
+    stripeCalls.checkout.length = 0;
+    const wk = await c.post("/api/checkout", { plan: "weekend" });
+    assert.equal(wk.status, 200, wk.text);
+    assert.equal(stripeCalls.checkout[0].mode, "payment");
+    assert.equal(stripeCalls.checkout[0].line_items[0].price, "price_weekend_test");
+    assert.equal(stripeCalls.checkout[0].metadata.plan, "weekend");
+    assert.equal(stripeCalls.checkout[0].subscription_data, undefined);
+
+    stripeCalls.checkout.length = 0;
+    const monthly = await c.post("/api/checkout", { plan: "monthly" });
+    assert.equal(monthly.status, 200);
+    assert.equal(stripeCalls.checkout[0].mode, "subscription");
+    assert.equal(stripeCalls.checkout[0].line_items[0].price, "price_test");
+    assert.equal(stripeCalls.checkout[0].metadata.plan, "monthly");
+    assert.equal(stripeCalls.checkout[0].subscription_data.metadata.plan, "monthly");
+
+    sessionOwner = "weekend@example.com";
+    sessionMode = "payment";
+    sessionMeta = { plan: "weekend", email: "weekend@example.com" };
+    const verified = await c.get("/api/checkout/verify?session_id=cs_test_weekend1");
+    assert.equal(verified.status, 200, verified.text);
+    assert.equal(verified.json.usage.isPro, true);
+    const granted = await db.get<any>("weekend:weekend@example.com");
+    assert.equal(granted.sessionId, "cs_test_weekend1");
+    assert.ok(granted.expiresAt > Date.now() + 47 * 60 * 60 * 1000);
+    assert.ok(granted.expiresAt < Date.now() + 49 * 60 * 60 * 1000);
+    assert.equal(await db.get("pro:weekend@example.com"), null);
+
+    await db.set("weekend:weekend@example.com", { ...granted, expiresAt: Date.now() - 1000 });
+    assert.equal((await c.get("/api/config")).json.user.isPro, false);
+
+    const now = Date.now();
+    const hook = await webhook(c, {
+      id: "evt_weekend",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_weekend_hook",
+          mode: "payment",
+          payment_status: "paid",
+          metadata: { plan: "weekend", email: "weekend@example.com" },
+          client_reference_id: "weekend@example.com",
+          customer: "cus_w",
+        },
+      },
+    });
+    assert.equal(hook.status, 200, hook.text);
+    assert.equal((await c.get("/api/config")).json.user.isPro, true);
+    const rec = await db.get<any>("weekend:weekend@example.com");
+    assert.ok(rec.expiresAt >= now + 48 * 60 * 60 * 1000 - 5000);
+    assert.ok(rec.expiresAt <= now + 48 * 60 * 60 * 1000 + 5000);
+
+    const again = await webhook(c, {
+      id: "evt_weekend_dup_session",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_weekend_hook",
+          mode: "payment",
+          payment_status: "paid",
+          metadata: { plan: "weekend" },
+          client_reference_id: "weekend@example.com",
+          customer: "cus_w",
+        },
+      },
+    });
+    assert.equal(again.status, 200);
+    assert.equal((await db.get<any>("weekend:weekend@example.com")).expiresAt, rec.expiresAt);
+
+    const ignored = await webhook(c, {
+      id: "evt_random_payment",
+      type: "checkout.session.completed",
+      data: { object: { id: "cs_other", mode: "payment", payment_status: "paid", client_reference_id: "weekend@example.com" } },
+    });
+    assert.equal(ignored.status, 200);
+    assert.equal((await db.get<any>("weekend:weekend@example.com")).expiresAt, rec.expiresAt);
+  } finally {
+    if (prev === undefined) delete process.env.STRIPE_WEEKEND_PASS_PRICE_ID;
+    else process.env.STRIPE_WEEKEND_PASS_PRICE_ID = prev;
+  }
+});
+
+test("price and coupon emails keep the Amazon associate tag and add eBay partner params", async () => {
+  const prev = process.env.EBAY_CAMPAIGN_ID;
+  process.env.EBAY_CAMPAIGN_ID = "998877";
+  try {
+    const alert = { id: "a", productName: "Wool Coat", targetPrice: 40, createdAt: 1 };
+    const mail = alertsMod.buildAlertEmail("a@b.co", alert as any, { price: 30, url: "https://www.amazon.com/dp/B001?tag=fake-20" }, "https://x.test");
+    assert.match(mail.text, /tag=tester-20/);
+    assert.doesNotMatch(mail.text, /tag=fake-20/);
+    assert.match(mail.text, /campid=998877/);
+    assert.match(mail.text, /customid=swiftscan/);
+    assert.match(mail.text, /mkrid=711-53200-19255-0/);
+    assert.match(mail.text, /toolid=10001/);
+    assert.match(mail.html, /tag=tester-20/);
+    assert.match(mail.text, /Amazon Associate/);
+
+    const drops = alertsMod.buildDropsEmail("a@b.co", [{ alert: alert as any, from: 50, to: 30, pct: 40 }], "https://x.test");
+    assert.match(drops.text, /tag=tester-20/);
+    assert.match(drops.text, /campid=998877/);
+    assert.match(drops.text, /customid=swiftscan/);
+
+    const coupons = alertsMod.buildCouponsEmail(
+      "a@b.co",
+      [
+        {
+          alert: alert as any,
+          coupons: [
+            { store: "Amazon", title: "10% off", kind: "code", sourceUrl: "https://www.amazon.com/dp/B002", sourceDomain: "amazon.com" },
+            { store: "eBay", title: "Sale", kind: "deal", sourceUrl: "https://www.ebay.com/itm/1", sourceDomain: "ebay.com" },
+          ],
+        },
+      ],
+      "https://x.test",
+    );
+    assert.match(coupons.text, /amazon\.com\/dp\/B002\?tag=tester-20|tag=tester-20/);
+    assert.match(coupons.text, /campid=998877/);
+    assert.match(coupons.text, /customid=swiftscan/);
+    assert.match(coupons.html, /Amazon Associate/);
+  } finally {
+    if (prev === undefined) delete process.env.EBAY_CAMPAIGN_ID;
+    else process.env.EBAY_CAMPAIGN_ID = prev;
   }
 });

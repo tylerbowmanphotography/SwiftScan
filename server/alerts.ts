@@ -8,7 +8,7 @@
  */
 import type { Express, Request, Response } from "express";
 import { getStore } from "./db";
-import { accountsEnabled, getAffiliateConfig, isUnlimitedEmail, proRecordActive, type ProRecord } from "./monetization";
+import { accountsEnabled, amazonLookupUrl, decorateRetailUrl, ebayLookupUrl, getAffiliateConfig, isUnlimitedEmail, proRecordActive, type ProRecord } from "./monetization";
 import { readSessionEmail } from "./auth";
 import { clean, hmac, safeEqual, appOrigin, hashShort, escapeHtml, sendEmail, normalizeEmail } from "./util";
 import { BRAND_BUTTON, BRAND_LINK } from "./brand";
@@ -89,23 +89,32 @@ function readUnsubToken(token: string): { email: string; id: string } | null {
   }
 }
 
-function amazonSearchUrl(productName: string): string {
-  const tag = getAffiliateConfig().amazonTag;
-  return `https://www.amazon.com/s?k=${encodeURIComponent(productName)}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}`;
+function affiliateDisclosure(): string {
+  const cfg = getAffiliateConfig();
+  const parts: string[] = [];
+  if (cfg.amazonTag) parts.push("As an Amazon Associate I earn from qualifying purchases.");
+  if (cfg.ebayCampaignId) parts.push("As an eBay Partner, SwiftScan may earn from qualifying purchases.");
+  return parts.join(" ");
+}
+
+function storeLinks(productName: string): { amazon: string; ebay: string } {
+  return { amazon: amazonLookupUrl(productName), ebay: ebayLookupUrl(productName) };
 }
 
 export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate, origin: string) {
   const unsub = `${origin}/api/alerts/unsubscribe?t=${unsubToken(email, alert.id)}`;
-  const hasTag = !!getAffiliateConfig().amazonTag;
-  const link = amazonSearchUrl(alert.productName);
+  const { amazon, ebay } = storeLinks(alert.productName);
+  const productLink = est.url ? decorateRetailUrl(est.url) : "";
   const subject = `Price alert: ${alert.productName} is around ${money(est.price)}`;
-  const disclosure = hasTag ? "As an Amazon Associate I earn from qualifying purchases." : "";
+  const disclosure = affiliateDisclosure();
   const text = [
     `${alert.productName} now looks to be around ${money(est.price)} (estimate), at or below your target of ${money(alert.targetPrice)}.`,
     "",
     "This is an AI/web-search estimate, not a live store price. Check the price at the store before you buy.",
     "",
-    `Look it up: ${link}`,
+    productLink ? `Store link: ${productLink}` : "",
+    `Look it up on Amazon: ${amazon}`,
+    `Look it up on eBay: ${ebay}`,
     disclosure,
     "",
     `You're getting this because you set a price alert in SwiftScan. Stop this alert: ${unsub}`,
@@ -114,7 +123,8 @@ export function buildAlertEmail(email: string, alert: Alert, est: PriceEstimate,
 <h2 style="margin:0 0 8px">Price alert</h2>
 <p><strong>${escapeHtml(alert.productName)}</strong> now looks to be around <strong>${money(est.price)}</strong>${est.retailer ? ` at ${escapeHtml(est.retailer)}` : ""} (estimate), at or below your target of ${money(alert.targetPrice)}.</p>
 <p style="color:#555;font-size:13px">This is an AI/web-search estimate, not a live store price. Check the price at the store before you buy.</p>
-<p><a href="${escapeHtml(link)}" style="display:inline-block;background:${BRAND_BUTTON};color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700">Look it up on Amazon</a></p>
+<p><a href="${escapeHtml(amazon)}" style="display:inline-block;background:${BRAND_BUTTON};color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700">Look it up on Amazon</a></p>
+<p><a href="${escapeHtml(ebay)}" style="color:${BRAND_LINK}">Look it up on eBay</a>${productLink ? ` · <a href="${escapeHtml(productLink)}" style="color:${BRAND_LINK}">Store link</a>` : ""}</p>
 ${disclosure ? `<p style="color:#777;font-size:12px">${disclosure}</p>` : ""}
 <p style="color:#777;font-size:12px">You're getting this because you set a price alert in SwiftScan. <a href="${escapeHtml(unsub)}" style="color:${BRAND_LINK}">Stop this alert</a></p>
 </div>`;
@@ -215,15 +225,15 @@ export function buildDigestEmail(email: string, alerts: Alert[], origin: string,
   const rows = alerts.slice(0, 25).map((a) => {
     const last = typeof a.lastPrice === "number" && a.lastPrice > 0 ? a.lastPrice : null;
     const status = last === null ? "not checked yet" : last <= a.targetPrice ? `around ${money(last)}, at or below your target` : `around ${money(last)}, ${money(last - a.targetPrice)} above your target`;
-    return { name: a.productName, target: a.targetPrice, status, link: amazonSearchUrl(a.productName) };
+    const links = storeLinks(a.productName);
+    return { name: a.productName, target: a.targetPrice, status, ...links };
   });
   const subject = `${day}: your SwiftScan price watches`;
-  const hasTag = !!getAffiliateConfig().amazonTag;
-  const disclosure = hasTag ? "As an Amazon Associate I earn from qualifying purchases." : "";
+  const disclosure = affiliateDisclosure();
   const text = [
     `Here is where the items you're watching stand for ${day}. Prices are AI/web-search estimates, not live store prices, so check the store before you buy.`,
     "",
-    ...rows.map((r) => `- ${r.name}: ${r.status} (target ${money(r.target)}). Look it up: ${r.link}`),
+    ...rows.map((r) => `- ${r.name}: ${r.status} (target ${money(r.target)}). Amazon: ${r.amazon} eBay: ${r.ebay}`),
     "",
     `Check a sale price any time: ${origin}/black-friday`,
     disclosure,
@@ -233,7 +243,7 @@ export function buildDigestEmail(email: string, alerts: Alert[], origin: string,
   const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;line-height:1.5">
 <h2 style="margin:0 0 8px">${escapeHtml(day)}: your price watches</h2>
 <p style="color:#555;font-size:13px">Prices are AI/web-search estimates, not live store prices. Check the store before you buy.</p>
-<ul style="padding-left:18px">${rows.map((r) => `<li><strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.status)} (target ${money(r.target)}). <a href="${escapeHtml(r.link)}" style="color:${BRAND_LINK}">Look it up</a></li>`).join("")}</ul>
+<ul style="padding-left:18px">${rows.map((r) => `<li><strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.status)} (target ${money(r.target)}). <a href="${escapeHtml(r.amazon)}" style="color:${BRAND_LINK}">Amazon</a> · <a href="${escapeHtml(r.ebay)}" style="color:${BRAND_LINK}">eBay</a></li>`).join("")}</ul>
 <p><a href="${escapeHtml(origin)}/black-friday" style="display:inline-block;background:${BRAND_BUTTON};color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700">Is this deal real?</a></p>
 ${disclosure ? `<p style="color:#777;font-size:12px">${disclosure}</p>` : ""}
 <p style="color:#777;font-size:12px">You're getting this because you set price alerts in SwiftScan. <a href="${escapeHtml(unsub)}" style="color:${BRAND_LINK}">Stop all alert emails</a></p>
@@ -291,15 +301,14 @@ export function findDrops(alerts: Alert[], now = Date.now()): PriceDrop[] {
 
 export function buildDropsEmail(email: string, drops: PriceDrop[], origin: string) {
   const unsub = `${origin}/api/alerts/unsubscribe?t=${unsubToken(email, ALL_ALERTS)}`;
-  const hasTag = !!getAffiliateConfig().amazonTag;
-  const disclosure = hasTag ? "As an Amazon Associate I earn from qualifying purchases." : "";
+  const disclosure = affiliateDisclosure();
   const n = drops.length;
   const subject = `${n} item${n === 1 ? "" : "s"} you're watching look cheaper this week`;
-  const rows = drops.slice(0, 25).map((d) => ({ name: d.alert.productName, line: `was around ${money(d.from)}, now around ${money(d.to)} (about ${d.pct}% lower)`, link: amazonSearchUrl(d.alert.productName) }));
+  const rows = drops.slice(0, 25).map((d) => ({ name: d.alert.productName, line: `was around ${money(d.from)}, now around ${money(d.to)} (about ${d.pct}% lower)`, ...storeLinks(d.alert.productName) }));
   const text = [
     "SwiftScan's estimates for these items fell this week. Prices are AI/web-search estimates, not live store prices, so check the store before you buy.",
     "",
-    ...rows.map((r) => `- ${r.name}: ${r.line}. Look it up: ${r.link}`),
+    ...rows.map((r) => `- ${r.name}: ${r.line}. Amazon: ${r.amazon} eBay: ${r.ebay}`),
     disclosure,
     "",
     `You're getting this because you set price alerts in SwiftScan. Stop all alert emails: ${unsub}`,
@@ -307,7 +316,7 @@ export function buildDropsEmail(email: string, drops: PriceDrop[], origin: strin
   const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;line-height:1.5">
 <h2 style="margin:0 0 8px">Cheaper this week</h2>
 <p style="color:#555;font-size:13px">SwiftScan's estimates for these items fell this week. They are AI/web-search estimates, not live store prices. Check the store before you buy.</p>
-<ul style="padding-left:18px">${rows.map((r) => `<li><strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.line)}. <a href="${escapeHtml(r.link)}" style="color:${BRAND_LINK}">Look it up</a></li>`).join("")}</ul>
+<ul style="padding-left:18px">${rows.map((r) => `<li><strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.line)}. <a href="${escapeHtml(r.amazon)}" style="color:${BRAND_LINK}">Amazon</a> · <a href="${escapeHtml(r.ebay)}" style="color:${BRAND_LINK}">eBay</a></li>`).join("")}</ul>
 ${disclosure ? `<p style="color:#777;font-size:12px">${disclosure}</p>` : ""}
 <p style="color:#777;font-size:12px">You're getting this because you set price alerts in SwiftScan. <a href="${escapeHtml(unsub)}" style="color:${BRAND_LINK}">Stop all alert emails</a></p>
 </div>`;
@@ -366,16 +375,23 @@ export function buildCouponsEmail(email: string, items: { alert: Alert; coupons:
   const n = items.length;
   const subject = `New coupons for ${n} item${n === 1 ? "" : "s"} you're watching`;
   const lines = (c: Coupon) => `${c.title}${c.code ? ` (code ${c.code})` : ""} at ${c.store}${c.expires ? `, ends ${c.expires}` : ""}`;
+  const linked = items.map((i) => ({
+    ...i,
+    coupons: i.coupons.map((c) => ({ ...c, sourceUrl: decorateRetailUrl(c.sourceUrl) })),
+  }));
+  const disclosure = affiliateDisclosure();
   const text = [
     "SwiftScan found these coupons on the web for items you're watching. They are not guaranteed, so check the terms at the store before you buy.",
     "",
-    ...items.flatMap((i) => [i.alert.productName, ...i.coupons.map((c) => `- ${lines(c)}. ${c.sourceUrl}`), ""]),
+    ...linked.flatMap((i) => [i.alert.productName, ...i.coupons.map((c) => `- ${lines(c)}. ${c.sourceUrl}`), ""]),
+    disclosure,
     `You're getting this because you set price alerts in SwiftScan. Stop all alert emails: ${unsub}`,
-  ].join("\n");
+  ].filter((l) => l !== "").join("\n");
   const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;line-height:1.5">
 <h2 style="margin:0 0 8px">New coupons</h2>
 <p style="color:#555;font-size:13px">Found on the web for items you're watching. Not guaranteed. Check the terms at the store before you buy.</p>
-${items.map((i) => `<p style="margin:12px 0 4px"><strong>${escapeHtml(i.alert.productName)}</strong></p><ul style="padding-left:18px;margin:0">${i.coupons.map((c) => `<li>${escapeHtml(lines(c))}. <a href="${escapeHtml(c.sourceUrl)}" style="color:${BRAND_LINK}">View deal</a></li>`).join("")}</ul>`).join("")}
+${linked.map((i) => `<p style="margin:12px 0 4px"><strong>${escapeHtml(i.alert.productName)}</strong></p><ul style="padding-left:18px;margin:0">${i.coupons.map((c) => `<li>${escapeHtml(lines(c))}. <a href="${escapeHtml(c.sourceUrl)}" style="color:${BRAND_LINK}">View deal</a></li>`).join("")}</ul>`).join("")}
+${disclosure ? `<p style="color:#777;font-size:12px">${disclosure}</p>` : ""}
 <p style="color:#777;font-size:12px">You're getting this because you set price alerts in SwiftScan. <a href="${escapeHtml(unsub)}" style="color:${BRAND_LINK}">Stop all alert emails</a></p>
 </div>`;
   return { subject, text, html };

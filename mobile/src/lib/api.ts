@@ -15,6 +15,8 @@ export interface Usage {
   used: number;
   remaining: number | null;
   exhausted: boolean;
+  /** Unused referral bonus scans stacked on today's free limit. */
+  bonus?: number;
 }
 
 export interface AccountUser {
@@ -264,9 +266,32 @@ export async function requestCode(email: string) {
   return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not send the code.' };
 }
 
-export async function verifyCode(email: string, code: string) {
-  const r = await post('/api/auth/verify', { email, code });
-  return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not verify the code.' };
+export async function verifyCode(email: string, code: string, ref?: string) {
+  const r = await post('/api/auth/verify', { email, code, ...(ref ? { ref } : {}) });
+  return { ok: r.ok, error: r.ok ? undefined : r.data?.error || 'Could not verify the code.', referral: r.data?.referral as string | undefined };
+}
+
+export interface ReferralStatus {
+  code: string;
+  url: string;
+  bonus: number;
+  monthEarned: number;
+  monthCap: number;
+  perReferral: number;
+  appliedCode: string | null;
+  status: string | null;
+  canApply: boolean;
+}
+
+export async function fetchReferral(): Promise<ReferralStatus | null> {
+  const r = await request('/api/referral');
+  if (!r.ok || typeof r.data?.code !== 'string') return null;
+  return r.data as ReferralStatus;
+}
+
+export async function applyReferral(code: string): Promise<{ ok: boolean; error?: string; message?: string }> {
+  const r = await post('/api/referral/apply', { code });
+  return { ok: r.ok, error: r.ok ? undefined : r.data?.error, message: r.data?.message };
 }
 
 export async function logout() {
