@@ -265,11 +265,14 @@ export async function readReceipt(imageBase64: string, mimeType = 'image/jpeg'):
 
 export async function saveDeadlineReminder(body: {
   receiptId: string;
-  kind: 'return' | 'warranty';
+  kind: 'return' | 'warranty' | 'pricedrop';
   itemTitle: string;
   storeName: string;
   deadline: string;
   enabled: boolean;
+  /** pricedrop only */
+  paidPrice?: number;
+  brand?: string;
 }): Promise<{ ok: boolean; saved: boolean; message?: string; error?: string; code?: string }> {
   const r = await postJson('/api/deadline-reminders', 'PUT', body);
   if (r.data?.emailConfigured === false) {
