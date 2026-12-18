@@ -28,7 +28,8 @@ import {
   MapPin,
   AlertTriangle,
   Scale,
-  ShoppingCart
+  ShoppingCart,
+  Receipt,
 } from 'lucide-react';
 import {
   LineChart,
@@ -54,6 +55,7 @@ import { SaleCheckCard } from './SaleCheckCard';
 import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
 import { PurchaseCard } from './PurchaseCard';
+import { SAVE_RECEIPT_EVENT, recordedPriceFromScan, type ReceiptSeed } from '../utils/receipts';
 import { CompareModal } from './CompareModal';
 
 function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
@@ -469,6 +471,25 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
                 <span>{inTrip ? 'In Trip' : 'Add to trip'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const recorded = recordedPriceFromScan(result);
+                const detail: ReceiptSeed = {
+                  source: 'scan',
+                  itemTitle: result.productName,
+                  latestPrice: recorded?.price,
+                  latestPriceAt: recorded?.at,
+                };
+                window.dispatchEvent(new CustomEvent(SAVE_RECEIPT_EVENT, { detail }));
+              }}
+              className="px-4 min-h-11 rounded-xl bg-slate-100 dark:bg-white/[0.07] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-sm font-bold whitespace-nowrap transition-colors border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2"
+              title="Save this item as a receipt"
+            >
+              <Receipt size={15} />
+              <span>Save receipt</span>
+            </button>
 
             {onAddToYardSale && (
               <button

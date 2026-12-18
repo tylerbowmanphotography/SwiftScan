@@ -8,6 +8,7 @@ import { getStore } from "./db";
 import { endSession, readSessionEmail } from "./auth";
 import { endProForDeletedAccount } from "./monetization";
 import { removeReferralCode } from "./referral";
+import { deleteDeadlineReminders } from "./deadlines";
 
 export async function deleteAccountData(email: string): Promise<void> {
   const s = getStore();
@@ -17,6 +18,7 @@ export async function deleteAccountData(email: string): Promise<void> {
   await s.del(`alerts:${email}`);
   await s.del(`push:${email}`);
   await s.srem("alerts:index", email);
+  await deleteDeadlineReminders(email);
   await s.del(`items:${email}`);
   await s.del(`user:${email}`);
 }

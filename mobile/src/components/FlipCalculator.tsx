@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as WebBrowser from 'expo-web-browser';
 import { useMemo, useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   FLIP_PLATFORMS,
@@ -160,6 +161,25 @@ export function FlipCalculator({
         </Pressable>
         <Pressable onPress={() => open(poshmarkSearchUrl(productName))} style={styles.linkBtn} accessibilityRole="link">
           <Text style={styles.linkText}>Poshmark</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            const paid = readCost(buy);
+            router.push({
+              pathname: '/receipts',
+              params: {
+                source: 'flip',
+                title: productName,
+                ...(paid && paid > 0 ? { price: String(paid) } : {}),
+              },
+            });
+          }}
+          style={styles.linkBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`Save ${productName} as a receipt`}
+        >
+          <Ionicons name="receipt-outline" size={14} color={colors.pink600} />
+          <Text style={styles.linkText}>Save receipt</Text>
         </Pressable>
         <Pressable onPress={copyListing} style={styles.linkBtn} accessibilityRole="button" accessibilityLabel="Copy reseller listing">
           <Ionicons name="copy-outline" size={14} color={colors.pink600} />

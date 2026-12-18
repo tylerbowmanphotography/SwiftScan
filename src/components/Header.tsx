@@ -1,5 +1,5 @@
 import React from 'react';
-import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound, ShoppingCart, Tags } from 'lucide-react';
+import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound, ShoppingCart, Tags, Receipt } from 'lucide-react';
 
 interface HeaderProps {
   onOpenScanner: () => void;
@@ -8,6 +8,8 @@ interface HeaderProps {
   tripCount?: number;
   onOpenYard?: () => void;
   yardCount?: number;
+  onOpenReceipts?: () => void;
+  receiptCount?: number;
   onOpenSearch: () => void;
   savedCount: number;
   isDarkMode: boolean;
@@ -24,6 +26,8 @@ export const Header: React.FC<HeaderProps> = ({
   tripCount = 0,
   onOpenYard,
   yardCount = 0,
+  onOpenReceipts,
+  receiptCount = 0,
   onOpenSearch,
   savedCount,
   isDarkMode,
@@ -121,6 +125,24 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             )}
           </button>
+
+          {onOpenReceipts && (
+            <button
+              type="button"
+              onClick={onOpenReceipts}
+              className="ss-icon-btn relative sm:w-auto sm:gap-2 sm:px-3.5"
+              title="Receipts and deadlines"
+              aria-label="Open receipts and deadlines"
+            >
+              <Receipt size={19} className={receiptCount > 0 ? 'text-pink-600 dark:text-pink-300' : ''} aria-hidden />
+              <span className="hidden text-xs font-bold sm:inline">Receipts</span>
+              {receiptCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-[10px] font-extrabold text-white shadow sm:static sm:h-auto sm:min-w-0 sm:px-1.5 sm:py-0.5">
+                  {receiptCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {onOpenYard && (
             <button

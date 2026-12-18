@@ -34,6 +34,7 @@ function RootStack() {
         <Stack.Screen name="shelf" options={{ title: 'Shelf & receipt check' }} />
         <Stack.Screen name="deal" options={{ title: 'Is this deal real?' }} />
         <Stack.Screen name="pro" options={{ title: 'SwiftScan Pro', presentation: 'modal' }} />
+        <Stack.Screen name="receipts" options={{ title: 'Receipts & Deadlines' }} />
       </Stack>
       <SiriBridge />
     </>

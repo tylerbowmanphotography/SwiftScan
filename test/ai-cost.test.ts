@@ -579,4 +579,63 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     assert.deepEqual(models, [LITE_MODEL]);
     assert.equal(claudeCalled, false);
   });
+
+  test("POST /api/read-receipt extracts only printed fields and drops guessed dates and totals", async () => {
+    const missing = await post("/api/read-receipt", {});
+    assert.equal(missing.status, 400);
+    assert.equal(missing.json.success, false);
+
+    const models: string[] = [];
+    let sawReceiptPrompt = false;
+    let claudeCalled = false;
+    ai.setAiProvidersForTests({
+      gemini: async (model, params) => {
+        models.push(model);
+        sawReceiptPrompt = JSON.stringify(params?.contents || "").includes("store receipt");
+        return {
+          text: JSON.stringify({
+            storeName: "  Target  ",
+            purchaseDate: "12/01/2026",
+            items: [
+              { name: "Paper Towels", price: 8.49 },
+              { name: "Mystery", price: "unclear" },
+              { name: "   ", price: 1 },
+            ],
+            total: "not printed",
+          }),
+          response: {},
+        };
+      },
+      anthropic: async () => {
+        claudeCalled = true;
+        return JSON.stringify({ storeName: "Invented", total: 99 });
+      },
+    });
+    const jpeg = solidJpeg(200, 100);
+    const res = await post("/api/read-receipt", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(res.json.success, true);
+    assert.equal(res.json.storeName, "Target");
+    assert.equal(res.json.purchaseDate, "2026-12-01");
+    assert.equal(res.json.total, null);
+    assert.deepEqual(res.json.items, [
+      { name: "Paper Towels", price: 8.49 },
+      { name: "Mystery", price: null },
+    ]);
+    assert.deepEqual(models, [LITE_MODEL]);
+    assert.equal(sawReceiptPrompt, true);
+    assert.equal(claudeCalled, false);
+
+    ai.setAiProvidersForTests({
+      gemini: async () => ({
+        text: JSON.stringify({ storeName: "Unknown", purchaseDate: "tomorrow", items: [], total: null }),
+        response: {},
+      }),
+    });
+    const vague = await post("/api/read-receipt", { imageBase64: jpeg, mimeType: "image/jpeg" });
+    assert.equal(vague.status, 200, vague.text);
+    assert.equal(vague.json.storeName, null);
+    assert.equal(vague.json.purchaseDate, null);
+    assert.equal(vague.json.total, null);
+  });
 });

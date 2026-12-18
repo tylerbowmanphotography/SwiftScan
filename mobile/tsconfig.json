@@ -14,6 +14,7 @@
     "src/lib/pricePage.test.ts",
     "src/lib/reseller.test.ts",
     "src/lib/iapProducts.test.ts",
-    "src/lib/haulCard.test.ts"
+    "src/lib/haulCard.test.ts",
+    "src/lib/receipts.test.ts"
   ]
 }

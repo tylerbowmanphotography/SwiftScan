@@ -347,3 +347,48 @@ export async function deleteAccount() {
   const r = await post('/api/account/delete', { confirm: true });
   return { ok: r.ok, error: r.ok ? undefined : r.data?.error || "Couldn't delete your account. Please try again." };
 }
+
+export interface ScannedReceiptResponse {
+  ok: boolean;
+  storeName: string | null;
+  purchaseDate: string | null;
+  items: { name: string; price: number | null }[];
+  total: number | null;
+  error?: string;
+}
+
+/** Reads a receipt photo only when the shopper asks. Does not guess missing fields. */
+export async function readReceipt(imageBase64: string, mimeType = 'image/jpeg'): Promise<ScannedReceiptResponse> {
+  const empty = { storeName: null, purchaseDate: null, items: [] as { name: string; price: number | null }[], total: null };
+  const r = await post('/api/read-receipt', { imageBase64, mimeType }, 30000);
+  if (!r.ok || !r.data?.success) return { ok: false, ...empty, error: r.data?.error || "Couldn't read that receipt." };
+  const items = Array.isArray(r.data.items)
+    ? r.data.items.filter((row: any) => row && typeof row.name === 'string').map((row: any) => ({
+        name: String(row.name),
+        price: typeof row.price === 'number' ? row.price : null,
+      }))
+    : [];
+  return {
+    ok: true,
+    storeName: typeof r.data.storeName === 'string' ? r.data.storeName : null,
+    purchaseDate: typeof r.data.purchaseDate === 'string' ? r.data.purchaseDate : null,
+    total: typeof r.data.total === 'number' ? r.data.total : null,
+    items,
+  };
+}
+
+export async function saveDeadlineReminder(body: {
+  receiptId: string;
+  kind: 'return' | 'warranty';
+  itemTitle: string;
+  storeName: string;
+  deadline: string;
+  enabled: boolean;
+}): Promise<{ ok: boolean; saved: boolean; message?: string; error?: string; code?: string }> {
+  const r = await put('/api/deadline-reminders', body);
+  if (r.data?.emailConfigured === false) {
+    return { ok: true, saved: false, message: r.data.message || "Email reminders aren't available right now. Add the date to your calendar instead." };
+  }
+  if (!r.ok) return { ok: false, saved: false, error: r.data?.error || "Couldn't save the reminder.", code: r.data?.code };
+  return { ok: true, saved: r.data?.saved !== false };
+}

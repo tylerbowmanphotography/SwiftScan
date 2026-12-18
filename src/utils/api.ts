@@ -224,6 +224,61 @@ export async function removeServerAlert(productName: string): Promise<void> {
   await postJson('/api/alerts/remove', 'POST', { productName });
 }
 
+export interface ScannedReceiptResponse {
+  ok: boolean;
+  storeName: string | null;
+  purchaseDate: string | null;
+  items: { name: string; price: number | null }[];
+  total: number | null;
+  error?: string;
+}
+
+/** Reads a receipt photo only when the shopper asks. Does not guess missing fields. */
+export async function readReceipt(imageBase64: string, mimeType = 'image/jpeg'): Promise<ScannedReceiptResponse> {
+  const empty = { storeName: null, purchaseDate: null, items: [] as { name: string; price: number | null }[], total: null };
+  try {
+    const res = await fetch('/api/read-receipt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ imageBase64, mimeType }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) return { ok: false, ...empty, error: data.error || "Couldn't read that receipt." };
+    const items = Array.isArray(data.items)
+      ? data.items.filter((row: any) => row && typeof row.name === 'string').map((row: any) => ({
+          name: String(row.name),
+          price: typeof row.price === 'number' ? row.price : null,
+        }))
+      : [];
+    return {
+      ok: true,
+      storeName: typeof data.storeName === 'string' ? data.storeName : null,
+      purchaseDate: typeof data.purchaseDate === 'string' ? data.purchaseDate : null,
+      total: typeof data.total === 'number' ? data.total : null,
+      items,
+    };
+  } catch {
+    return { ok: false, ...empty, error: 'Network error. Please try again.' };
+  }
+}
+
+export async function saveDeadlineReminder(body: {
+  receiptId: string;
+  kind: 'return' | 'warranty';
+  itemTitle: string;
+  storeName: string;
+  deadline: string;
+  enabled: boolean;
+}): Promise<{ ok: boolean; saved: boolean; message?: string; error?: string; code?: string }> {
+  const r = await postJson('/api/deadline-reminders', 'PUT', body);
+  if (r.data?.emailConfigured === false) {
+    return { ok: true, saved: false, message: r.data.message || "Email reminders aren't available right now. Add the date to your calendar instead." };
+  }
+  if (!r.ok) return { ok: false, saved: false, error: r.data?.error || "Couldn't save the reminder.", code: r.data?.code };
+  return { ok: true, saved: r.data?.saved !== false };
+}
+
 export async function findCoupons(productName: string, brand?: string, category?: string): Promise<CouponSearch> {
   const res = await fetch('/api/coupons', {
     method: 'POST',
