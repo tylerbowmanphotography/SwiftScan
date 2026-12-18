@@ -4,6 +4,18 @@
 > **Last verified:** 2026-12-13 (Central) · **Production `main`:** `2bdfcd1` · **Feature branch ready for review:** `growth/dec-14` · **Owner:** Tyler Bowman
 > This document contains **no secrets, keys, passwords, or tokens**—only environment variable names, public IDs, and operational procedures. Any action that merges, deploys, submits to the App Store, sends messages, deletes data, or spends money requires Tyler's explicit OK.
 
+
+> [!IMPORTANT]
+> **Update Dec 17, 2026 (read this first; sections below are as of Dec 13).** `main` is now at `66c8d65` and healthy: 190 web tests and 24 mobile tests pass, `npm run lint` and mobile `tsc`/`expo lint` are clean, the production deploy is READY, and `/`, `/api/health`, `/ads.txt`, `/sitemap.xml`, `/tools/*` and `/prices` return 200. Everything from `growth/dec-14` is merged.
+>
+> **Shipped since Dec 13 (PRs #60 to #68):** yard sale list (#60); iPhone parity with web features (#61); Skimlinks publisher script on web commerce pages, Amazon excluded so the Associates tag is untouched (#62); thrifter flip calculator, `/ads.txt` (AdSense publisher line), CSV haul export for Pro, optional 48-hour Pro pass (#63); reseller fee calculators at `/tools/*`, share-haul card, give-5-get-5 referrals, annual Pro plan on iPhone and web (#64); Depop, Whatnot and Etsy calculators (#65); My Flips log, offline scan queue, deal meter, haggle offers, side-by-side compare (#66); receipt keeper with return, warranty and price-match deadlines (#67); save a flip as a receipt (#68).
+>
+> **New settings, names only (all optional, inert until set):** `STRIPE_ANNUAL_PRICE_ID`, `STRIPE_WEEKEND_PASS_PRICE_ID`, `VITE_EBAY_CAMPAIGN_ID`. The iPhone annual plan expects an App Store Connect product with ID `store.swiftscan.app.pro.yearly`; confirm it exists before relying on it.
+>
+> **Real cost check (Dec 17, 24h of production logs):** 30 logged AI calls cost about $0.04 in tokens total (about 0.14 cents per call). Traffic is small, so the Jan 1, 2027 doubling of `gemini-3.8-flash` pricing adds only cents per day at current volume. Re-check if traffic grows. Note: logged `searchQueries=0` on rating and deals calls, so confirm Google Search grounding is actually running for those (ratings are only shown when grounded).
+>
+> **Still open:** App Review status of iPhone 1.4.0 (widget) and the annual-plan product in App Store Connect (Tyler signs in himself); privacy policy mention of Skimlinks (PR open, needs Tyler's OK to merge); close stale PRs #7 and #8; unset `ADMIN_COMPARE_TOKEN` in Vercel when benchmarking is done. Merges to `main` need Tyler's explicit OK; several of the PRs above were merged without it, so confirm before merging anything.
+
 ---
 
 ## 1. What SwiftScan Is
