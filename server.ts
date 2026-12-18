@@ -24,7 +24,7 @@ import {
   groundedSources,
   type CouponResult,
 } from "./server/coupons";
-import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
+import { buildRatingFormatPrompt, buildRatingPrompt, buildRatingSearchPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
 import { readPrice } from "./src/utils/prices";
@@ -1170,13 +1170,21 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
     const deadline = Date.now() + 40_000;
     const ask = (strong = false) =>
       generateWithFallbackRaw(
-        { contents: buildRatingPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
+        { contents: buildRatingSearchPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
         { deadline, perModelMs: 30_000, purpose: "rating", models: modelsForScan(strong) },
       );
     let { text, response } = await ask();
     if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 12_000) ({ text, response } = await ask(true));
     const grounded = groundedSources(response);
-    const rating = cleanRating(extractAndParseJSON(text), grounded.domains, grounded.redirects);
+    let rating: ProductRating | null = null;
+    if (grounded.domains.size > 0 && String(text).trim()) {
+      // Step 2 reads the rating off the search answer. Only sites that Google Search returned can be cited.
+      const formatted = await generateWithFallback(
+        { contents: buildRatingFormatPrompt(productName, String(text), [...grounded.domains]), config: { responseMimeType: "application/json" } },
+        { deadline: Math.max(deadline, Date.now() + 15_000), perModelMs: 15_000, purpose: "rating-format", models: modelsForScan(false) },
+      );
+      rating = cleanRating(extractAndParseJSON(formatted), grounded.domains, grounded.redirects);
+    }
     if (!rating) console.info(`Rating none for "${productName.slice(0, 80)}": grounded sites: ${[...grounded.domains].join(", ") || "none"}; reply: ${redactSecrets(String(text)).replace(/\s+/g, " ").slice(0, 240)}`);
     if (db) await db.set(key, { rating }, { ex: rating ? 7 * 86400 : 86400 }).catch(() => {});
     return res.json({ success: true, rating });

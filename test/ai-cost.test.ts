@@ -416,7 +416,8 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     assert.equal(dealsRes.status, 200, dealsRes.text);
     const askRes = await post("/api/ask", { productName: "Sony WH-1000XM5", brand: "Sony", category: "Headphones", question: "Battery life?" });
     assert.equal(askRes.status, 200, askRes.text);
-    assert.deepEqual(calls.map((c) => c.model), [LITE_MODEL, LITE_MODEL, LITE_MODEL]);
+    // rating = search call + format call (both lite), then deals, then ask.
+    assert.deepEqual(calls.map((c) => c.model), [LITE_MODEL, LITE_MODEL, LITE_MODEL, LITE_MODEL]);
   });
 
   test("per-call usage logs split input/output/thinking tokens, grounded searches, USD cost, and roll up daily per-scan cost", async () => {

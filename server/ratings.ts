@@ -31,6 +31,26 @@ Reply with ONLY this JSON, no other text:
 or {"rating":null}`;
 }
 
+/** Step 1: a plain search question (models skip search when the prompt asks for JSON up front). */
+export function buildRatingSearchPrompt(productName: string, brand?: string): string {
+  return `What is the average customer star rating and the number of customer reviews for ${productName}${brand ? ` by ${brand}` : ""} on Amazon, Best Buy, Walmart or Target right now? Search the web and name the page you read it on, with its URL. If you cannot find it on a page, say you could not find it.`;
+}
+
+/** Step 2: turn the search answer into JSON. No search, no new facts. */
+export function buildRatingFormatPrompt(productName: string, searchAnswer: string, sites: string[]): string {
+  return `Product: ${productName}
+Search answer:
+"""
+${searchAnswer.slice(0, 2500)}
+"""
+Sites the search returned: ${sites.join(", ") || "none"}
+
+Copy the rating from the search answer into JSON. Use only numbers and a page URL that appear in the answer. If the answer does not give a star rating and a review count for this exact product, reply {"rating":null}. Do not add or guess anything.
+Reply with ONLY this JSON:
+{"rating":4.6,"reviewCount":12430,"source":"site name","sourceUrl":"https://... page URL from the answer"}
+or {"rating":null}`;
+}
+
 function sameSite(domain: string, allowed: Set<string>): boolean {
   for (const a of allowed) if (domain === a || domain.endsWith("." + a) || a.endsWith("." + domain)) return true;
   return false;
