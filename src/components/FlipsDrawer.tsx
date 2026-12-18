@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Scale, Wallet, X } from 'lucide-react';
+import { SAVE_RECEIPT_EVENT, type ReceiptSeed } from '../utils/receipts';
 import { formatUsd } from '../utils/money';
 import { FLIP_PLATFORMS } from '../utils/reseller';
 import {
@@ -221,6 +222,23 @@ export const FlipsDrawer: React.FC<FlipsDrawerProps> = ({
                 </div>
                 <p className="text-sm font-extrabold text-pink-700 dark:text-pink-300">Paid {formatUsd(flip.buyPrice)}</p>
                 {flip.note ? <p className="text-xs text-slate-500">{flip.note}</p> : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const detail: ReceiptSeed = {
+                      source: 'flip',
+                      itemTitle: flip.productName,
+                      purchasePrice: flip.buyPrice,
+                      storeName: flip.source,
+                      purchaseDate: formatDateInput(flip.boughtAt),
+                      notes: flip.note,
+                    };
+                    window.dispatchEvent(new CustomEvent(SAVE_RECEIPT_EVENT, { detail }));
+                  }}
+                  className="text-xs font-extrabold text-pink-700 dark:text-pink-300"
+                >
+                  Save receipt
+                </button>
                 {flip.status === 'sold' ? (
                   <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Sold {flip.salePrice ? formatUsd(flip.salePrice) : '—'}
