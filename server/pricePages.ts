@@ -34,14 +34,21 @@ export interface RelatedCard {
   low?: number;
   high?: number;
   t: number;
+  /** Set on output when the card came from the recent list, not a shared category or brand. */
+  recent?: boolean;
 }
 
 export function relatedGroups(page: { category?: string; brand?: string }): string[] {
   const out: string[] = [];
+  // Categories are free text ("Kitchen Appliances / Small Appliances"), so group by the broad part too.
+  const broad = page.category ? slugifyName(page.category.split(/[\/>,|&]| and /i)[0] || "") : "";
   const cat = page.category ? slugifyName(page.category) : "";
   const brand = page.brand ? slugifyName(page.brand) : "";
   if (cat) out.push(`c:${cat}`.slice(0, 80));
+  if (broad && broad !== cat) out.push(`c:${broad}`.slice(0, 80));
   if (brand) out.push(`b:${brand}`.slice(0, 80));
+  // Everything also goes in one recent list, used to fill up when a page has few relatives.
+  out.push("all");
   return out;
 }
 
@@ -70,6 +77,18 @@ async function touchRelated(store: Store, page: PricePageRecord): Promise<void> 
   const range = estimateRange(page);
   const card: RelatedCard = { slug: page.slug, name: page.productName.slice(0, 120), t: page.checkedAt, ...(range ? { low: range.low, high: range.high } : {}) };
   for (const group of relatedGroups(page)) await store.hset(relKey(group), page.slug, card);
+  // Views don't trim on every hit; one in ten keeps each list near REL_MAX.
+  if (Math.random() < 0.1) await trimRelated(store, relatedGroups(page));
+}
+
+async function trimRelated(store: Store, groups: string[]): Promise<void> {
+  for (const group of groups) {
+    const key = relKey(group);
+    const entries = Object.entries((await store.hgetall<RelatedCard>(key)) || {});
+    if (entries.length <= REL_MAX) continue;
+    const oldest = entries.sort((a, b) => (a[1]?.t || 0) - (b[1]?.t || 0)).slice(0, entries.length - REL_MAX);
+    for (const [slug] of oldest) await store.hdel(key, slug);
+  }
 }
 
 async function unindexRelated(store: Store, page: { slug: string; category?: string; brand?: string }): Promise<void> {
@@ -89,7 +108,7 @@ export async function relatedPages(store: Store, page: PricePageRecord, limit = 
       if (out.length >= limit) return out;
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
-      out.push(c);
+      out.push(group === "all" ? { ...c, recent: true } : c);
     }
   }
   return out;
@@ -556,7 +575,7 @@ function historyHtml(h: ObservedPriceStats | null | undefined): string {
 <p class="note">These are prices our checks found, not a full store price history. Store prices change often.</p>`;
 }
 
-function relatedHtml(cards: RelatedCard[] | undefined, category?: string): string {
+function relatedHtml(cards: RelatedCard[] | undefined, category?: string, onlyRecent = false): string {
   if (!cards || !cards.length) return "";
   const items = cards
     .map((c) => {
@@ -564,7 +583,8 @@ function relatedHtml(cards: RelatedCard[] | undefined, category?: string): strin
       return `<li><a href="/p/${escapeHtml(c.slug)}">${escapeHtml(clip(c.name, 90))}</a>${range}</li>`;
     })
     .join("\n");
-  const heading = category ? `More ${escapeHtml(clip(category, 40))} price checks` : "Related price checks";
+  const mixed = cards.some((c) => c.recent);
+  const heading = onlyRecent ? "Recent price checks" : category && !mixed ? `More ${escapeHtml(clip(category, 40))} price checks` : "Related price checks";
   return `<h2>${heading}</h2>
 <ul>
 ${items}
@@ -669,7 +689,7 @@ ${rows}
 </ul>
 <p class="note">Prices shown are AI estimates, not live store prices. Always confirm the final price at the retailer.</p>
 ${historyHtml(opts.history)}
-${relatedHtml(opts.related, page.category)}
+${relatedHtml(opts.related, page.category, !!opts.related?.length && opts.related.every((c) => c.recent))}
 ${opts.amazonTag ? `<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>` : ""}
 </main>
 ${SKIMLINKS_SNIPPET}
