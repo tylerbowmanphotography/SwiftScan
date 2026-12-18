@@ -1,5 +1,5 @@
 import React from 'react';
-import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound, ShoppingCart, Tags, Receipt } from 'lucide-react';
+import { Camera, Search, History, ScanBarcode, Moon, Sun, UserRound, ShoppingCart, Tags, Wallet, Receipt } from 'lucide-react';
 
 interface HeaderProps {
   onOpenScanner: () => void;
@@ -10,6 +10,8 @@ interface HeaderProps {
   yardCount?: number;
   onOpenReceipts?: () => void;
   receiptCount?: number;
+  onOpenFlips?: () => void;
+  flipsCount?: number;
   onOpenSearch: () => void;
   savedCount: number;
   isDarkMode: boolean;
@@ -28,6 +30,8 @@ export const Header: React.FC<HeaderProps> = ({
   yardCount = 0,
   onOpenReceipts,
   receiptCount = 0,
+  onOpenFlips,
+  flipsCount = 0,
   onOpenSearch,
   savedCount,
   isDarkMode,
@@ -139,6 +143,24 @@ export const Header: React.FC<HeaderProps> = ({
               {receiptCount > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-[10px] font-extrabold text-white shadow sm:static sm:h-auto sm:min-w-0 sm:px-1.5 sm:py-0.5">
                   {receiptCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {onOpenFlips && (
+            <button
+              type="button"
+              onClick={onOpenFlips}
+              className="ss-icon-btn relative sm:w-auto sm:gap-2 sm:px-3.5"
+              title="Open My Flips"
+              aria-label="Open My Flips"
+            >
+              <Wallet size={19} className={flipsCount > 0 ? 'text-pink-600 dark:text-pink-300' : ''} aria-hidden />
+              <span className="hidden text-xs font-bold lg:inline">Flips</span>
+              {flipsCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-pink-600 px-1 text-[10px] font-extrabold text-white shadow sm:static sm:h-auto sm:min-w-0 sm:px-1.5 sm:py-0.5">
+                  {flipsCount}
                 </span>
               )}
             </button>

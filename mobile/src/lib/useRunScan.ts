@@ -14,7 +14,7 @@ type ScanType = NonNullable<SavedScanItem['scanType']>;
  * Returns the outcome so a screen can resume scanning after a miss.
  */
 export function useRunScan() {
-  const { addScan, setUsage, config, addYardFromScan } = useApp();
+  const { addScan, setUsage, config, addYardFromScan, enqueueOfflineScan } = useApp();
   const [busy, setBusy] = useState(false);
 
   const run = useCallback(
@@ -34,7 +34,17 @@ export function useRunScan() {
     ) => {
       setBusy(true);
       try {
+        const browserOnline = typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : null;
+        const saveOffline = () => enqueueOfflineScan(input as unknown as Record<string, unknown>, !!opts.yardSale);
+        if (browserOnline === false && saveOffline()) {
+          Alert.alert('Saved offline', 'This scan is queued on this phone. It sends when you are back online, or tap Sync now.');
+          return { kind: 'error' as const, message: 'Saved offline', network: true };
+        }
         const out = await api.scan(input);
+        if (out.kind === 'error' && out.network && saveOffline()) {
+          Alert.alert('Saved offline', 'The connection dropped, so this scan is queued on this phone. It sends when you are back online, or tap Sync now.');
+          return out;
+        }
         setUsage(out.usage);
         if (out.kind === 'found') {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -91,7 +101,7 @@ export function useRunScan() {
         setBusy(false);
       }
     },
-    [addScan, setUsage, config, addYardFromScan],
+    [addScan, setUsage, config, addYardFromScan, enqueueOfflineScan],
   );
 
   return { run, busy };

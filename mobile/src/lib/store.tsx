@@ -23,6 +23,8 @@ import {
 } from './yardSale';
 import type { ProductScanResult, SavedScanItem } from './types';
 import { syncPriceWidget } from './widgetSync';
+import { FLIPS_STORAGE_KEY, parseFlips, type Flip } from './flips';
+import { enqueueScan, flushOfflineQueue, OFFLINE_QUEUE_KEY, parseQueue, removeQueuedScan, type QueuedScan } from './offlineQueue';
 
 const HISTORY_KEY = 'swiftscan:history:v1';
 const TRIP_KEY = 'swiftscan:trip:v1';
@@ -38,6 +40,8 @@ interface AppState {
   history: SavedScanItem[];
   trip: TripItem[];
   yard: YardSaleItem[];
+  flips: Flip[];
+  queue: QueuedScan[];
   ready: boolean;
   refreshConfig: () => Promise<void>;
   setUsage: (u: api.Usage | undefined) => void;
@@ -56,6 +60,10 @@ interface AppState {
   updateYardFlip: (id: string, patch: YardFlipPatch) => void;
   removeYardItem: (id: string) => void;
   clearYard: () => void;
+  setFlips: (next: Flip[]) => void;
+  enqueueOfflineScan: (body: Record<string, unknown>, yardSale?: boolean) => boolean;
+  removeQueued: (id: string) => void;
+  syncQueue: () => Promise<number>;
   signOut: () => Promise<void>;
 }
 
@@ -82,7 +90,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [history, setHistory] = useState<SavedScanItem[]>([]);
   const [trip, setTrip] = useState<TripItem[]>([]);
   const [yard, setYard] = useState<YardSaleItem[]>([]);
+  const [flips, setFlipsState] = useState<Flip[]>([]);
+  const [queue, setQueue] = useState<QueuedScan[]>([]);
   const [ready, setReady] = useState(false);
+  const queueRef = useRef<QueuedScan[]>([]);
+  const syncing = useRef(false);
   const user = config?.user ?? null;
   const loaded = useRef(false);
   const syncedEmail = useRef<string | null>(null);
@@ -99,14 +111,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const [rawHistory, rawTrip, rawYard] = await Promise.all([
+        const [rawHistory, rawTrip, rawYard, rawFlips, rawQueue] = await Promise.all([
           AsyncStorage.getItem(HISTORY_KEY),
           AsyncStorage.getItem(TRIP_KEY),
           AsyncStorage.getItem(YARD_SALE_STORAGE_KEY),
+          AsyncStorage.getItem(FLIPS_STORAGE_KEY),
+          AsyncStorage.getItem(OFFLINE_QUEUE_KEY),
         ]);
         if (rawHistory) setHistory(JSON.parse(rawHistory));
         if (rawTrip) setTrip(parseTripItems(rawTrip));
         if (rawYard) setYard(parseYardSaleItems(rawYard));
+        if (rawFlips) setFlipsState(parseFlips(rawFlips));
+        if (rawQueue) {
+          const parsed = parseQueue(rawQueue);
+          queueRef.current = parsed;
+          setQueue(parsed);
+        }
       } catch {}
       loaded.current = true;
       setReady(true);
@@ -134,6 +154,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!loaded.current) return;
     AsyncStorage.setItem(YARD_SALE_STORAGE_KEY, JSON.stringify(yard)).catch(() => {});
   }, [yard]);
+
+  useEffect(() => {
+    queueRef.current = queue;
+    if (!loaded.current) return;
+    AsyncStorage.setItem(FLIPS_STORAGE_KEY, JSON.stringify(flips)).catch(() => {});
+    AsyncStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue)).catch(() => {});
+  }, [flips, queue]);
 
   // Home Screen widget: last price check and today's quota, via the App Group.
   useEffect(() => {
@@ -214,6 +241,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeYardItem = useCallback((id: string) => setYard((prev) => removeYardSaleItem(prev, id)), []);
   const clearYard = useCallback(() => setYard([]), []);
 
+  const setFlips = useCallback((next: Flip[]) => setFlipsState(next), []);
+
+  const enqueueOfflineScan = useCallback((body: Record<string, unknown>, yardSale = false) => {
+    const next = enqueueScan(queueRef.current, body, Date.now(), yardSale);
+    if (!next) return false;
+    queueRef.current = next;
+    setQueue(next);
+    return true;
+  }, []);
+
+  const removeQueued = useCallback((id: string) => {
+    setQueue((prev) => removeQueuedScan(prev, id));
+  }, []);
+
+  const syncQueue = useCallback(async () => {
+    if (syncing.current || queueRef.current.length === 0) return 0;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+    syncing.current = true;
+    try {
+      const online = await fetch(`${api.API_BASE}/api/health`).then((res) => res.ok).catch(() => false);
+      if (!online) return 0;
+      const { remaining, found } = await flushOfflineQueue(queueRef.current, async (body) => {
+        const out = await api.scan(body as api.ScanInput);
+        if (out.kind === 'found') return { type: 'found', data: out.data };
+        if (out.kind === 'limit') return { type: 'limit' };
+        if (out.kind === 'error' && (out.network || /took too long/i.test(out.message))) return { type: 'stop' };
+        return { type: 'done' };
+      });
+      queueRef.current = remaining;
+      setQueue(remaining);
+      for (const item of found) {
+        const scanType = item.kind === 'barcode' ? 'barcode' : item.kind === 'photo' ? 'camera' : 'search';
+        addScan(item.data as ProductScanResult, scanType);
+        if (item.yardSale) addYardFromScan(item.data as ProductScanResult);
+      }
+      return found.length;
+    } finally {
+      syncing.current = false;
+    }
+  }, [addScan, addYardFromScan]);
+
   const signOut = useCallback(async () => {
     await api.logout();
     syncedEmail.current = null;
@@ -246,7 +314,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateYardFlip: updateYardFlipState,
       removeYardItem,
       clearYard,
+      setFlips,
+      enqueueOfflineScan,
+      removeQueued,
+      syncQueue,
       signOut,
+      flips,
+      queue,
     }),
     [
       config,
@@ -255,6 +329,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       history,
       trip,
       yard,
+      flips,
+      queue,
       ready,
       refreshConfig,
       setUsage,
@@ -273,6 +349,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateYardFlipState,
       removeYardItem,
       clearYard,
+      setFlips,
+      enqueueOfflineScan,
+      removeQueued,
+      syncQueue,
       signOut,
     ],
   );

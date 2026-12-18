@@ -10,6 +10,10 @@ import {
   ebaySoldUrl,
   mercariSearchUrl,
   poshmarkSearchUrl,
+  ROI_TARGET_CHIPS,
+  ROI_TARGET_MAX,
+  ROI_TARGET_MIN,
+  clampTargetRoi,
   quoteFlip,
   readCost,
   readFeePct,
@@ -66,6 +70,7 @@ export function FlipCalculator({
   const [shipping, setShipping] = useState(moneyField(initial?.shipping));
   const [platform, setPlatform] = useState<FlipPlatform>(initial?.platform || 'ebay');
   const [customPct, setCustomPct] = useState(initial?.customFeePct != null ? String(initial.customFeePct) : '');
+  const [targetRoi, setTargetRoi] = useState(50);
   const [copied, setCopied] = useState(false);
 
   const quote = quoteFlip({
@@ -74,6 +79,7 @@ export function FlipCalculator({
     shipping: readCost(shipping),
     platform,
     customFeePct: readFeePct(customPct),
+    targetRoiPct: targetRoi,
   });
   const camp = campaignId !== undefined ? campaignId : clientEbayCampaignId();
   const sold = ebaySoldUrl(productName, camp);
@@ -210,14 +216,46 @@ export function FlipCalculator({
 
       <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{preset.hint || `${feeHint} of the resale price, then shipping.`}</p>
 
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase text-slate-400">Target return</span>
+          <span className="text-sm font-extrabold text-pink-700 dark:text-pink-300">{targetRoi}%</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {ROI_TARGET_CHIPS.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => setTargetRoi(chip)}
+              className={`rounded-full px-3 py-1 text-xs font-extrabold ${
+                targetRoi === chip ? 'bg-pink-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'
+              }`}
+            >
+              {chip}%
+            </button>
+          ))}
+        </div>
+        <input
+          type="range"
+          min={ROI_TARGET_MIN}
+          max={ROI_TARGET_MAX}
+          value={targetRoi}
+          aria-label={`Target return for ${productName}`}
+          onChange={(e) => setTargetRoi(clampTargetRoi(Number(e.target.value)))}
+          className="w-full accent-pink-600"
+        />
+      </div>
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Platform fees" value={quote.fees == null ? '—' : formatUsd(quote.fees)} />
         <Stat label="Est. net profit" value={quote.netProfit == null ? '—' : formatUsd(quote.netProfit)} emphasize />
         <Stat label="ROI" value={quote.roiPct == null ? '—' : `${quote.roiPct}%`} />
-        <Stat label="Max buy price" value={quote.maxBuy == null ? '—' : formatUsd(quote.maxBuy)} />
+        <div className="rounded-2xl border-2 border-pink-500 bg-pink-50 px-3 py-2 dark:bg-pink-950/30">
+          <Stat label="Max offer" value={quote.maxBuy == null ? '—' : formatUsd(quote.maxBuy)} emphasize />
+        </div>
       </div>
       <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-        Buy means about {50}% ROI or better after fees. Max buy is the most to pay and still hit that. Negotiate is profit under that. Pass is no profit.
+        Buy means about 50% ROI or better after fees. Max offer is the most to pay and still hit the {targetRoi}% return you picked. Negotiate is profit under 50%. Pass is no profit.
       </p>
 
       <div className="flex flex-wrap gap-2">

@@ -23,6 +23,9 @@ import { ScanHistoryDrawer } from './components/ScanHistoryDrawer';
 import { TripDrawer } from './components/TripDrawer';
 import { YardSaleDrawer } from './components/YardSaleDrawer';
 import { ReceiptsDrawer } from './components/ReceiptsDrawer';
+import { FlipsDrawer } from './components/FlipsDrawer';
+import { FlipCompareModal } from './components/FlipCompareModal';
+import { OfflineQueueBanner } from './components/OfflineQueueBanner';
 import { ManualSearchModal } from './components/ManualSearchModal';
 import { UpgradeModal } from './components/UpgradeModal';
 import { Footer } from './components/Footer';
@@ -56,6 +59,22 @@ import {
   YARD_SALE_STORAGE_KEY,
   type YardSaleItem,
 } from './utils/yardSale';
+import {
+  activeFlipCount,
+  FLIPS_STORAGE_KEY,
+  parseFlips,
+  type Flip,
+  type FlipPrefill,
+} from './utils/flips';
+import {
+  enqueueScan,
+  flushOfflineQueue,
+  isNetworkLoss,
+  OFFLINE_QUEUE_KEY,
+  parseQueue,
+  removeQueuedScan,
+  type QueuedScan,
+} from './utils/offlineQueue';
 import {
   validateAndOptimizeImage,
   validateSearchQuery,
@@ -276,6 +295,28 @@ export default function App() {
       return 0;
     }
   });
+  const [isFlipsOpen, setIsFlipsOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [flipPrefill, setFlipPrefill] = useState<FlipPrefill | null>(null);
+  const [prefillToken, setPrefillToken] = useState(0);
+  const [flips, setFlips] = useState<Flip[]>(() => {
+    try {
+      return parseFlips(localStorage.getItem(FLIPS_STORAGE_KEY));
+    } catch {
+      return [];
+    }
+  });
+  const [offlineQueue, setOfflineQueue] = useState<QueuedScan[]>(() => {
+    try {
+      return parseQueue(localStorage.getItem(OFFLINE_QUEUE_KEY));
+    } catch {
+      return [];
+    }
+  });
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const queueRef = useRef<QueuedScan[]>([]);
+  const flushLock = useRef(false);
+  const lastPayload = useRef<Record<string, unknown> | null>(null);
   const [yardBatch, setYardBatch] = useState(false);
   const yardBatchRef = useRef(false);
 
@@ -306,6 +347,39 @@ export default function App() {
       window.removeEventListener(SAVE_RECEIPT_EVENT, onSave);
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FLIPS_STORAGE_KEY, JSON.stringify(flips));
+    } catch {
+      /* ignore storage failure */
+    }
+  }, [flips]);
+
+  useEffect(() => {
+    queueRef.current = offlineQueue;
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(offlineQueue));
+    } catch {
+      /* a large photo may not fit; the in-memory queue still sends this session */
+    }
+  }, [offlineQueue]);
+
+  const holdIfOffline = (body: Record<string, unknown> | null, err?: unknown): boolean => {
+    if (!body) return false;
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    const lost = online === false || (!!err && isNetworkLoss({ online, error: err }));
+    if (!lost) return false;
+    const next = enqueueScan(queueRef.current, body, Date.now(), yardBatchRef.current);
+    if (!next) return false;
+    queueRef.current = next;
+    setOfflineQueue(next);
+    setErrorMessage(null);
+    setIsScannerOpen(false);
+    setIsSearchOpen(false);
+    cancelYardBatch();
+    return true;
+  };
 
   const setYardBatchMode = (on: boolean) => {
     yardBatchRef.current = on;
@@ -412,10 +486,66 @@ export default function App() {
     });
   };
 
+  const flushQueue = async () => {
+    if (flushLock.current || queueRef.current.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    flushLock.current = true;
+    setSyncingQueue(true);
+    try {
+      const { remaining, found } = await flushOfflineQueue(queueRef.current, async (body) => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return { type: 'stop' };
+        try {
+          const res = await scanFetch(body);
+          if (res.status === 429) return { type: 'limit' };
+          if (!res.ok) return res.status >= 500 || res.status === 0 ? { type: 'stop' } : { type: 'done' };
+          const data = await res.json();
+          if (data?.success && data?.data) return { type: 'found', data: data.data };
+          return { type: 'done' };
+        } catch (err) {
+          return isNetworkLoss({ online: typeof navigator !== 'undefined' ? navigator.onLine : undefined, error: err })
+            ? { type: 'stop' }
+            : { type: 'stop' };
+        }
+      });
+      queueRef.current = remaining;
+      setOfflineQueue(remaining);
+      for (const item of found) {
+        const result = item.data as ProductScanResult;
+        const scanType = item.kind === 'barcode' ? 'barcode' : item.kind === 'photo' ? 'camera' : 'search';
+        addToHistory(result, scanType);
+        setCurrentScanResult(result);
+        setUnidentified(null);
+        if (item.yardSale) {
+          const yardItem = yardSaleItemFromScan(result);
+          if (yardItem) setYardItems((prev) => addYardSaleItem(prev, yardItem));
+        }
+      }
+    } finally {
+      flushLock.current = false;
+      setSyncingQueue(false);
+    }
+  };
+  const flushRef = useRef(flushQueue);
+  flushRef.current = flushQueue;
+
+  useEffect(() => {
+    const onOnline = () => { void flushRef.current(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
+
+  useEffect(() => {
+    if (!offlineQueue.length) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const timer = window.setTimeout(() => { void flushRef.current(); }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [offlineQueue.length]);
+
   /**
    * Robust Image Scanner with client-side pre-validation and explicit API error propagation
    */
   const handleScanImage = async (rawBase64Data: string) => {
+    lastPayload.current = null;
     setIsLoading(true);
     setLookupPreview(null);
     setErrorMessage(null);
@@ -425,13 +555,17 @@ export default function App() {
       const optimized = await validateAndOptimizeImage(rawBase64Data);
       setLastCapturedImage(optimized.base64Data);
 
-      // 2. Send API Request
-      const res = await scanFetch({
+      const payload = {
           imageBase64: optimized.base64Data,
           imageBase64Hi: optimized.hiResBase64,
           mimeType: optimized.mimeType,
           linkBarcode: takePendingBarcode(),
-        });
+        };
+      lastPayload.current = payload;
+      if (holdIfOffline(payload)) return;
+
+      // 2. Send API Request
+      const res = await scanFetch(payload);
 
       // 3. Response Handling with Explicit Error Details
       if (!res.ok) {
@@ -467,6 +601,7 @@ export default function App() {
       finishYardSaleScan(data.data);
       setIsScannerOpen(false);
     } catch (err: any) {
+      if (holdIfOffline(lastPayload.current, err)) return;
       console.error('Scan error:', err);
       const detailedMessage = err?.message || 'An unexpected error occurred while analyzing the product photo.';
       setErrorMessage(detailedMessage);
@@ -481,6 +616,7 @@ export default function App() {
    * Search Text with pre-validation and explicit error propagation
    */
   const handleSearchText = async (textQuery: string) => {
+    lastPayload.current = null;
     setIsLoading(true);
     setLookupPreview(null);
     setErrorMessage(null);
@@ -490,8 +626,12 @@ export default function App() {
       // 1. Input Payload Validation
       const cleanedQuery = validateSearchQuery(textQuery);
 
+      const payload = { textQuery: cleanedQuery, linkBarcode: takePendingBarcode() };
+      lastPayload.current = payload;
+      if (holdIfOffline(payload)) return;
+
       // 2. Send API Request
-      const res = await scanFetch({ textQuery: cleanedQuery, linkBarcode: takePendingBarcode() });
+      const res = await scanFetch(payload);
 
       // 3. Response Handling
       if (!res.ok) {
@@ -525,6 +665,7 @@ export default function App() {
       setIsSearchOpen(false);
       setIsScannerOpen(false);
     } catch (err: any) {
+      if (holdIfOffline(lastPayload.current, err)) return;
       console.error('Search error:', err);
       setErrorMessage(err?.message || 'Search query could not be completed.');
       cancelYardBatch();
@@ -539,6 +680,7 @@ export default function App() {
    * Barcode Scan with pre-validation and explicit error propagation
    */
   const handleScanBarcode = async (barcode: string) => {
+    lastPayload.current = null;
     setIsLoading(true);
     setLookupPreview(null);
     setErrorMessage(null);
@@ -564,7 +706,11 @@ export default function App() {
         })
         .catch(() => {});
 
-      const res = await scanFetch({ barcode: cleanCode });
+      const payload = { barcode: cleanCode };
+      lastPayload.current = payload;
+      if (holdIfOffline(payload)) return;
+
+      const res = await scanFetch(payload);
 
       // 3. Response Handling
       if (!res.ok) {
@@ -613,6 +759,7 @@ export default function App() {
       finishYardSaleScan(data.data);
       setIsScannerOpen(false);
     } catch (err: any) {
+      if (holdIfOffline(lastPayload.current, err)) return;
       console.error('Barcode scan error:', err);
       setErrorMessage(err?.message || `Barcode ${barcode} lookup failed.`);
       cancelYardBatch();
@@ -648,12 +795,17 @@ export default function App() {
   }, []);
 
   const handlePresetScan = async (preset: SampleProductPreset) => {
+    lastPayload.current = null;
     setIsLoading(true);
     setErrorMessage(null);
     setLastCapturedImage(preset.imageUrl);
 
     try {
-      const res = await scanFetch({ textQuery: searchQueryForPreset(preset.brand, preset.name) });
+      const payload = { textQuery: searchQueryForPreset(preset.brand, preset.name) };
+      lastPayload.current = payload;
+      if (holdIfOffline(payload)) return;
+
+      const res = await scanFetch(payload);
 
       if (!res.ok) {
         const errorJson = await res.json().catch(() => ({}));
@@ -669,6 +821,7 @@ export default function App() {
       setUnidentified(null);
       addToHistory(data.data, 'preset', preset.imageUrl);
     } catch (err: any) {
+      if (holdIfOffline(lastPayload.current, err)) return;
       setErrorMessage(err?.message || 'Preset scan failed.');
     } finally {
       setIsLoading(false);
@@ -676,6 +829,7 @@ export default function App() {
   };
 
   const handleCorrectScan = async (correctName: string) => {
+    lastPayload.current = null;
     setIsLoading(true);
     setLookupPreview(null);
     setErrorMessage(null);
@@ -683,11 +837,15 @@ export default function App() {
     try {
       const cleaned = validateSearchQuery(correctName);
 
-      const res = await scanFetch({
+      const payload = {
           imageBase64: lastCapturedImage,
           correctionHint: cleaned,
           textQuery: cleaned,
-        });
+        };
+      lastPayload.current = payload;
+      if (holdIfOffline(payload)) return;
+
+      const res = await scanFetch(payload);
 
       if (!res.ok) {
         const errorJson = await res.json().catch(() => ({}));
@@ -703,6 +861,7 @@ export default function App() {
       setUnidentified(null);
       addToHistory(data.data, 'search', lastCapturedImage);
     } catch (err: any) {
+      if (holdIfOffline(lastPayload.current, err)) return;
       console.error('Correction error:', err);
       setErrorMessage(err?.message || 'Failed to update item information.');
     } finally {
@@ -824,6 +983,8 @@ export default function App() {
         yardCount={yardItems.reduce((sum, item) => sum + item.quantity, 0)}
         onOpenReceipts={() => setIsReceiptsOpen(true)}
         receiptCount={receiptCount}
+        onOpenFlips={() => setIsFlipsOpen(true)}
+        flipsCount={activeFlipCount(flips)}
         onOpenSearch={() => setIsSearchOpen(true)}
         savedCount={savedItems.length}
         isDarkMode={isDarkMode}
@@ -837,6 +998,12 @@ export default function App() {
 
       {/* Main Container */}
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+        <OfflineQueueBanner
+          items={offlineQueue}
+          syncing={syncingQueue}
+          onSync={() => { void flushRef.current(); }}
+          onRemove={(id) => setOfflineQueue((prev) => removeQueuedScan(prev, id))}
+        />
         {checkoutNotice && (
           <div role="status" className="p-4 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 rounded-2xl text-sm font-semibold flex items-center justify-between gap-3">
             <span className="flex items-center gap-2.5"><CheckCircle2 size={18} className="shrink-0" aria-hidden />{checkoutNotice}</span>
@@ -993,6 +1160,16 @@ export default function App() {
                 if (item) setYardItems((prev) => addYardSaleItem(prev, item));
               }
               setIsYardOpen(true);
+            }}
+            onLogBought={() => {
+              setFlipPrefill({
+                productName: currentScanResult.productName,
+                brand: currentScanResult.brand,
+                upc: currentScanResult.identification?.upc,
+                expectedSale: typeof currentScanResult.goodPrice === 'number' && currentScanResult.goodPrice > 0 ? currentScanResult.goodPrice : undefined,
+              });
+              setPrefillToken(Date.now());
+              setIsFlipsOpen(true);
             }}
           />
         ) : !isLoading ? (
@@ -1242,6 +1419,10 @@ export default function App() {
         onSetTargetPrice={handleSetTargetPrice}
         onDeleteItem={handleDeleteSavedItem}
         onClearAll={handleClearAllHistory}
+        onCompare={() => {
+          setIsHistoryOpen(false);
+          setCompareOpen(true);
+        }}
         alertsHint={
           user
             ? 'We check once a day and email you when the estimated price is at or below your target. Estimates, not live store prices.'
@@ -1292,6 +1473,44 @@ export default function App() {
         onScanNext={() => beginYardScan('camera')}
         onSearch={() => beginYardScan('search')}
         onGoPro={appConfig?.paid.enabled ? openYardUpgrade : undefined}
+        onLogBought={(item) => {
+          setFlipPrefill({
+            productName: item.productName,
+            brand: item.brand,
+            expectedSale: item.fairPrice,
+            buyPrice: item.askingPrice,
+            source: 'Yard sale',
+          });
+          setPrefillToken(Date.now());
+          setIsYardOpen(false);
+          setIsFlipsOpen(true);
+        }}
+        onCompare={() => {
+          setIsYardOpen(false);
+          setCompareOpen(true);
+        }}
+      />
+
+      <FlipsDrawer
+        isOpen={isFlipsOpen}
+        onClose={() => setIsFlipsOpen(false)}
+        flips={flips}
+        isPro={accountIsPro}
+        prefill={flipPrefill}
+        prefillToken={prefillToken}
+        onChange={setFlips}
+        onGoPro={appConfig?.paid.enabled ? () => setLimitModal({}) : undefined}
+        onCompare={() => {
+          setIsFlipsOpen(false);
+          setCompareOpen(true);
+        }}
+      />
+
+      <FlipCompareModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        history={savedItems}
+        yard={yardItems}
       />
     </div>
   );

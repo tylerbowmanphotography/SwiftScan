@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { OfflineQueueBanner } from '../components/OfflineQueueBanner';
 import { ScanRow } from '../components/ScanRow';
 import { cyberMondayLabel, isBlackFridayWeek } from '../lib/blackFriday';
 import { useIap } from '../lib/iap';
@@ -23,7 +24,7 @@ const SAMPLES = [
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { history, trip, yard, usage, user, config } = useApp();
+  const { history, trip, yard, flips, queue, usage, user, config, removeQueued, syncQueue } = useApp();
   const { colors, isDark, toggle } = useTheme();
   const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const { run, busy } = useRunScan();
@@ -44,6 +45,15 @@ export default function Home() {
       item.scanResult.goodPrice <= item.targetPrice,
   );
   const yardSummary = summarizeYardSale(yard);
+  const [syncing, setSyncing] = useState(false);
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      await syncQueue();
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const usageText = usage
     ? usage.isPro
@@ -77,6 +87,7 @@ export default function Home() {
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: insets.bottom + 110, gap: 16 }}>
+        <OfflineQueueBanner items={queue} syncing={syncing} onSync={() => { void syncNow(); }} onRemove={removeQueued} />
         {showBf ? (
           <View style={styles.bfBanner}>
             <Pressable
@@ -181,6 +192,22 @@ export default function Home() {
           >
             <Ionicons name="pricetags-outline" size={18} color={colors.pink600} />
             <Text style={styles.secondaryText}>Yard sale list</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/flips')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
+          >
+            <Ionicons name="wallet-outline" size={18} color={colors.pink600} />
+            <Text style={styles.secondaryText}>{flips.length ? `My Flips · ${flips.length}` : 'My Flips'}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/flip-compare')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
+          >
+            <Ionicons name="git-compare-outline" size={18} color={colors.pink600} />
+            <Text style={styles.secondaryText}>Compare items</Text>
           </Pressable>
           <Pressable
             onPress={() => router.push('/deal')}

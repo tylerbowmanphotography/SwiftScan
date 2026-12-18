@@ -167,6 +167,9 @@ export default function HistoryScreen() {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View style={{ gap: 12, marginBottom: 6 }}>
+            <Pressable onPress={() => router.push('/flip-compare')} accessibilityRole="button">
+              <Text style={{ color: colors.pink600, fontWeight: '800', fontSize: 14 }}>Compare side by side</Text>
+            </Pressable>
             <View style={styles.search}>
               <Ionicons name="search" size={18} color={colors.textMuted} />
               <TextInput value={q} onChangeText={setQ} placeholder="Search your scans" placeholderTextColor={colors.textFaint} style={styles.input} clearButtonMode="while-editing" />

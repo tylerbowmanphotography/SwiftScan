@@ -125,6 +125,23 @@ export default function YardScreen() {
                   <Ionicons name="trash-outline" size={18} color={colors.textFaint} />
                 </Pressable>
               </View>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/flips',
+                    params: {
+                      name: item.productName,
+                      brand: item.brand || '',
+                      source: 'Yard sale',
+                      resale: item.resalePrice != null ? String(item.resalePrice) : item.fairPrice != null ? String(item.fairPrice) : '',
+                      cost: item.buyCost != null ? String(item.buyCost) : item.askingPrice != null ? String(item.askingPrice) : '',
+                    },
+                  })
+                }
+                accessibilityRole="button"
+              >
+                <Text style={styles.bought}>Log as bought</Text>
+              </Pressable>
               <View style={{ gap: 4, maxWidth: 120 }}>
                 <Text style={styles.label}>Quantity</Text>
                 <TextInput
@@ -165,6 +182,7 @@ export default function YardScreen() {
             </Card>
           ))}
 
+          <SecondaryButton title="Compare side by side" onPress={() => router.push('/flip-compare')} icon={<Ionicons name="git-compare-outline" size={18} color={colors.text} />} />
           <Card style={{ gap: 8, backgroundColor: colors.pink600, borderWidth: 0 }}>
             <Text style={styles.haulKicker}>SwiftScan</Text>
             <Text style={styles.haulTitle}>{"Today's Thrift Haul"}</Text>
@@ -175,7 +193,7 @@ export default function YardScreen() {
             {haul.bestFlip ? <Text style={styles.haulLine}>{`Best flip: ${haul.bestFlip.name}`}</Text> : null}
             <Text style={styles.haulSite}>swiftscan.store</Text>
           </Card>
-          <PrimaryButton title="Share haul card" onPress={shareHaul} icon={<Ionicons name="share-outline" size={20} color="#fff" />} />
+            <PrimaryButton title="Share haul card" onPress={shareHaul} icon={<Ionicons name="share-outline" size={20} color="#fff" />} />
           <PrimaryButton title="Scan next item" onPress={() => startScan('scan')} icon={<Ionicons name="scan" size={20} color="#fff" />} />
           <SecondaryButton title="Search by name" onPress={() => startScan('search')} icon={<Ionicons name="search" size={18} color={colors.textMuted} />} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -208,6 +226,7 @@ function makeStyles(colors: ColorPalette) {
     fairVal: { color: colors.pink600, fontSize: 24, fontWeight: '900' },
     itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
     fairLine: { color: colors.pink600, fontSize: 14, fontWeight: '800' },
+    bought: { color: colors.pink600, fontSize: 13, fontWeight: '800' },
     haulKicker: { color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
     haulTitle: { color: '#fff', fontSize: 26, fontWeight: '900' },
     haulLine: { color: '#fff', fontSize: 16, fontWeight: '700' },
