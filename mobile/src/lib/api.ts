@@ -56,7 +56,7 @@ export type ScanOutcome =
   | { kind: 'found'; data: ProductScanResult; usage?: Usage }
   | { kind: 'notFound'; barcode: string; message: string; lookupIncomplete?: boolean; usage?: Usage }
   | { kind: 'limit'; message: string; usage?: Usage }
-  | { kind: 'error'; message: string; code?: string; usage?: Usage };
+  | { kind: 'error'; message: string; code?: string; usage?: Usage; network?: boolean };
 
 type Json = Record<string, any>;
 
@@ -77,7 +77,10 @@ async function request(path: string, init: RequestInit = {}, timeoutMs = 30000):
     return {
       ok: false,
       status: 0,
-      data: { error: timedOut ? 'That took too long. Check your connection and try again.' : 'Network error. Check your connection and try again.' },
+      data: {
+        error: timedOut ? 'That took too long. Check your connection and try again.' : 'Network error. Check your connection and try again.',
+        network: !timedOut,
+      },
     };
   } finally {
     clearTimeout(timer);
@@ -112,6 +115,9 @@ export async function scan(input: ScanInput): Promise<ScanOutcome> {
     };
   }
   if (r.ok && r.data?.data) return { kind: 'found', data: r.data.data as ProductScanResult, usage };
+  if (r.status === 0) {
+    return { kind: 'error', message: r.data?.error || 'Network error. Check your connection and try again.', network: !!r.data?.network, usage };
+  }
   return {
     kind: 'error',
     code: r.data?.code,

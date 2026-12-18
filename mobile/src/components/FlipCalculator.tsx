@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as WebBrowser from 'expo-web-browser';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   FLIP_PLATFORMS,
@@ -9,6 +9,10 @@ import {
   ebaySoldUrl,
   mercariSearchUrl,
   poshmarkSearchUrl,
+  ROI_TARGET_CHIPS,
+  ROI_TARGET_MAX,
+  ROI_TARGET_MIN,
+  clampTargetRoi,
   quoteFlip,
   readCost,
   readFeePct,
@@ -59,6 +63,8 @@ export function FlipCalculator({
   const [shipping, setShipping] = useState(moneyField(initial?.shipping));
   const [platform, setPlatform] = useState<FlipPlatform>(initial?.platform || 'ebay');
   const [customPct, setCustomPct] = useState(initial?.customFeePct != null ? String(initial.customFeePct) : '');
+  const [targetRoi, setTargetRoi] = useState(50);
+  const sliderWidth = useRef(1);
 
   const quote = quoteFlip({
     buyCost: readCost(buy),
@@ -66,6 +72,7 @@ export function FlipCalculator({
     shipping: readCost(shipping),
     platform,
     customFeePct: readFeePct(customPct),
+    targetRoiPct: targetRoi,
   });
   const preset = FLIP_PLATFORMS.find((p) => p.id === platform)!;
   const feeHint =
@@ -143,13 +150,47 @@ export function FlipCalculator({
 
       <Text style={styles.hint}>{preset.hint || `${feeHint} of the resale price, then shipping.`}</Text>
 
+      <View style={styles.rowBetween}>
+        <Text style={styles.label}>Target return</Text>
+        <Text style={styles.statEm}>{targetRoi}%</Text>
+      </View>
+      <View style={styles.pills}>
+        {ROI_TARGET_CHIPS.map((chip) => (
+          <Pressable key={chip} onPress={() => setTargetRoi(chip)} style={[styles.pill, targetRoi === chip && styles.pillOn]} accessibilityRole="button">
+            <Text style={[styles.pillText, targetRoi === chip && styles.pillTextOn]}>{chip}%</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View
+        accessibilityRole="adjustable"
+        accessibilityLabel={`Target return for ${productName}`}
+        accessibilityValue={{ min: ROI_TARGET_MIN, max: ROI_TARGET_MAX, now: targetRoi }}
+        onLayout={(e) => { sliderWidth.current = e.nativeEvent.layout.width; }}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / Math.max(sliderWidth.current, 1)));
+          setTargetRoi(clampTargetRoi(ROI_TARGET_MIN + pct * (ROI_TARGET_MAX - ROI_TARGET_MIN)));
+        }}
+        onResponderMove={(e) => {
+          const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / Math.max(sliderWidth.current, 1)));
+          setTargetRoi(clampTargetRoi(ROI_TARGET_MIN + pct * (ROI_TARGET_MAX - ROI_TARGET_MIN)));
+        }}
+        style={styles.slider}
+      >
+        <View style={styles.sliderTrack} />
+        <View style={[styles.knob, { left: `${((targetRoi - ROI_TARGET_MIN) / (ROI_TARGET_MAX - ROI_TARGET_MIN)) * 100}%` }]} />
+      </View>
+
       <View style={styles.stats}>
         <Stat label="Platform fees" value={quote.fees == null ? '—' : `$${quote.fees.toFixed(2)}`} styles={styles} />
         <Stat label="Est. net profit" value={quote.netProfit == null ? '—' : `$${quote.netProfit.toFixed(2)}`} emphasize styles={styles} />
         <Stat label="ROI" value={quote.roiPct == null ? '—' : `${quote.roiPct}%`} styles={styles} />
-        <Stat label="Max buy price" value={quote.maxBuy == null ? '—' : `$${quote.maxBuy.toFixed(2)}`} styles={styles} />
+        <View style={styles.offer}>
+          <Stat label="Max offer" value={quote.maxBuy == null ? '—' : `$${quote.maxBuy.toFixed(2)}`} emphasize styles={styles} />
+        </View>
       </View>
-      <Text style={styles.hint}>Buy means about 50% ROI or better after fees. Max buy is the most to pay and still hit that.</Text>
+      <Text style={styles.hint}>{`Buy means about 50% ROI or better after fees. Max offer is the most to pay and still hit the ${targetRoi}% return you picked.`}</Text>
 
       <View style={styles.pills}>
         <Pressable onPress={() => open(ebaySoldUrl(productName, campaignId))} style={styles.linkBtn} accessibilityRole="link">
@@ -269,5 +310,9 @@ function makeStyles(colors: ColorPalette) {
       paddingVertical: 8,
     },
     linkText: { color: colors.pink600, fontSize: 12, fontWeight: '800' },
+    slider: { height: 36, justifyContent: 'center' },
+    sliderTrack: { height: 8, borderRadius: 99, backgroundColor: colors.ink700 },
+    knob: { position: 'absolute', width: 24, height: 24, marginLeft: -12, borderRadius: 12, backgroundColor: colors.pink600 },
+    offer: { width: '48%', borderWidth: 2, borderColor: colors.pink600, borderRadius: 12, padding: 6 },
   });
 }

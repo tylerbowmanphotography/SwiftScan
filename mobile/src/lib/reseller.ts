@@ -75,12 +75,25 @@ export function readFeePct(value: unknown): number | null {
   return Math.round(n * 100) / 100;
 }
 
+export const ROI_TARGET_MIN = 10;
+export const ROI_TARGET_MAX = 200;
+export const ROI_TARGET_CHIPS = [30, 50, 100] as const;
+
+/** Target return for the max-offer price. Missing or junk values stay at the 50% buy line. */
+export function clampTargetRoi(value: unknown): number {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  if (!Number.isFinite(n)) return BUY_ROI_PCT;
+  return Math.min(ROI_TARGET_MAX, Math.max(ROI_TARGET_MIN, Math.round(n)));
+}
+
 export interface FlipQuoteInput {
   buyCost?: number | null;
   resale?: number | null;
   shipping?: number | null;
   platform?: FlipPlatform | string | null;
   customFeePct?: number | null;
+  /** Return used only for max buy. Omit it to keep the 50% buy line. */
+  targetRoiPct?: number | null;
 }
 
 export type FlipVerdict = 'buy' | 'negotiate' | 'pass';
@@ -135,7 +148,8 @@ export function quoteFlip(input: FlipQuoteInput): FlipQuote {
   const shipping = readCost(input.shipping) ?? 0;
   const fees = resale == null ? null : round2(resale * (feePct / 100) + flat);
   const pocket = resale == null || fees == null ? null : round2(resale - fees - shipping);
-  const maxBuy = pocket == null ? null : pocket <= 0 ? null : floor2(pocket / (1 + BUY_ROI_PCT / 100)) || null;
+  const targetRoi = input.targetRoiPct == null ? BUY_ROI_PCT : clampTargetRoi(input.targetRoiPct);
+  const maxBuy = pocket == null ? null : pocket <= 0 ? null : floor2(pocket / (1 + targetRoi / 100)) || null;
   const net = buy == null || pocket == null ? null : round2(pocket - buy);
   const roi = net == null || buy == null || !(buy > 0) ? null : Math.round((net / buy) * 1000) / 10;
   return {

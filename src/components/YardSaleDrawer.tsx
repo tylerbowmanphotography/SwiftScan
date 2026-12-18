@@ -28,6 +28,8 @@ interface YardSaleDrawerProps {
   onScanNext: () => void;
   onSearch: () => void;
   onGoPro?: () => void;
+  onLogBought?: (item: YardSaleItem) => void;
+  onCompare?: () => void;
 }
 
 const haulMoney = (v: number | null | undefined) =>
@@ -46,6 +48,8 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
   onScanNext,
   onSearch,
   onGoPro,
+  onLogBought,
+  onCompare,
 }) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
   const [csvTeaser, setCsvTeaser] = useState(false);
@@ -213,6 +217,16 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
                       <h3 className="text-sm font-extrabold leading-snug text-slate-900 dark:text-white">{item.productName}</h3>
                       {item.brand && <p className="text-xs text-slate-500 dark:text-slate-400">{item.brand}</p>}
                     </div>
+                    <div className="flex items-center gap-1">
+                      {onLogBought && (
+                        <button
+                          type="button"
+                          onClick={() => onLogBought(item)}
+                          className="rounded-lg px-2 py-1 text-[11px] font-extrabold text-pink-700 hover:bg-pink-50 dark:text-pink-300 dark:hover:bg-pink-950/40"
+                        >
+                          Bought
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={() => onRemoveItem(item.id)}
@@ -221,6 +235,7 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
                     >
                       <Trash2 size={15} />
                     </button>
+                    </div>
                   </div>
 
                   <div className="max-w-[8rem]">
@@ -275,6 +290,11 @@ export const YardSaleDrawer: React.FC<YardSaleDrawerProps> = ({
 
         {items.length > 0 && (
           <div className="space-y-2 border-t border-slate-200 p-4 dark:border-white/10">
+            {onCompare && (
+              <button type="button" onClick={onCompare} className="w-full rounded-xl border border-slate-200 py-2.5 text-sm font-bold text-slate-700 dark:border-white/10 dark:text-slate-200">
+                Compare side by side
+              </button>
+            )}
             <button type="button" onClick={onScanNext} className="ss-btn-primary w-full py-2.5 text-sm">
               <Camera size={16} aria-hidden />
               Scan next item

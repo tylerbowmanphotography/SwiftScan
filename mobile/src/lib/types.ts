@@ -78,6 +78,11 @@ export interface ProductScanResult {
   verdict: string;
   geminiDescription?: string;
   shareUrl?: string;
+  /**
+   * Prices recorded from completed scans of this product.
+   * Present only when at least two real observations exist. Never seeded.
+   */
+  observedPrices?: { min: number; avg: number; max: number; count: number; days: number };
 }
 
 export interface ProductQAMessage {

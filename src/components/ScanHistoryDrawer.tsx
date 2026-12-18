@@ -30,6 +30,7 @@ interface ScanHistoryDrawerProps {
   onClearAll: () => void;
   /** Explains where target-price alerts go (email when signed in, otherwise on this device only). */
   alertsHint?: string;
+  onCompare?: () => void;
 }
 
 export const ScanHistoryDrawer: React.FC<ScanHistoryDrawerProps> = ({
@@ -43,6 +44,7 @@ export const ScanHistoryDrawer: React.FC<ScanHistoryDrawerProps> = ({
   onDeleteItem,
   onClearAll,
   alertsHint,
+  onCompare,
 }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'bookmarks'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -143,6 +145,11 @@ export const ScanHistoryDrawer: React.FC<ScanHistoryDrawerProps> = ({
                 <p className="text-xs text-slate-400 font-medium">
                   {savedItems.length} total product {savedItems.length === 1 ? 'scan' : 'scans'} recorded
                 </p>
+                {onCompare && savedItems.length >= 2 && (
+                  <button type="button" onClick={onCompare} className="mt-1 text-xs font-extrabold text-pink-700 dark:text-pink-300">
+                    Compare side by side
+                  </button>
+                )}
               </div>
             </div>
 
