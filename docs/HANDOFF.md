@@ -6,6 +6,16 @@
 
 
 > [!IMPORTANT]
+> **Update Dec 17, 2026, evening (newest; read first).** `main` is at `9d98851` or later and healthy: 197 web tests and 24 mobile tests pass, lint and mobile `tsc`/`expo lint` are clean, and every deploy below is live.
+>
+> **Shipped tonight (PRs #69 to #76):** privacy policy names Skimlinks (#69); grounded calls retry once on the stronger model when the first try returned no search (#70); a rating debug log (#71); **ratings now use a two-step search** (plain search question, then a no-new-facts JSON step), and live tests returned real ratings with store URLs for 5 of 5 fresh products (#72); `/p/` pages show related links and a Price history line from recorded scan prices, and price-alert emails include the saved star rating, cache only (#73); **receipt price-drop watch**: turning on a receipt's email reminder also saves a `pricedrop` reminder, re-checked by the daily alert cron at most every 3 days, max 10 lookups a run, none started after 30s, emailed once at a 5% and $1 drop (`server/deadlines.ts`) (#74); result screen on web and iPhone gets **Price-match it** with a full-screen Show the cashier view, a **You could save** card with Share this find, and a one-line Pro nudge for free users, logic in `src/utils/priceMatch.ts` mirrored to `mobile/src/lib/priceMatch.ts`, a test keeps them identical (#75); related links group by broad category and fill from recent checks (#76).
+>
+> **App Store Connect (done in Chrome with Tyler's OK):** iOS version **1.4.0** created with **build 13** attached and new What's New notes. Subscription **Pro Yearly** (`store.swiftscan.app.pro.yearly`, Apple ID 6848897029) created in group SwiftScan Pro at **$29.99/year**, 1 Year Upfront in all 175 regions, en-US display name and description. **Not submitted for review.** Waiting on Tyler to upload a Pro screen screenshot under the yearly plan's Review Information; then submit 1.4.0 with the yearly plan, only with his OK.
+>
+> **Apple deadlines:** age-rating answers (location sharing, dating) due Jan 15, 2027; China mainland security assessment and AIGC declaration due Jan 31, 2027 (only matters if sold in China).
+>
+> **Still open:** Tyler's phone checks of the new result cards and ratings; close stale PRs #7 and #8; unset `ADMIN_COMPARE_TOKEN` when benchmarking is done; Awin, Rakuten and eBay affiliate items. Merges to `main` need Tyler's explicit OK.
+>
 > **Update Dec 17, 2026 (read this first; sections below are as of Dec 13).** `main` is now at `66c8d65` and healthy: 190 web tests and 24 mobile tests pass, `npm run lint` and mobile `tsc`/`expo lint` are clean, the production deploy is READY, and `/`, `/api/health`, `/ads.txt`, `/sitemap.xml`, `/tools/*` and `/prices` return 200. Everything from `growth/dec-14` is merged.
 >
 > **Shipped since Dec 13 (PRs #60 to #68):** yard sale list (#60); iPhone parity with web features (#61); Skimlinks publisher script on web commerce pages, Amazon excluded so the Associates tag is untouched (#62); thrifter flip calculator, `/ads.txt` (AdSense publisher line), CSV haul export for Pro, optional 48-hour Pro pass (#63); reseller fee calculators at `/tools/*`, share-haul card, give-5-get-5 referrals, annual Pro plan on iPhone and web (#64); Depop, Whatnot and Etsy calculators (#65); My Flips log, offline scan queue, deal meter, haggle offers, side-by-side compare (#66); receipt keeper with return, warranty and price-match deadlines (#67); save a flip as a receipt (#68).
@@ -14,7 +24,7 @@
 >
 > **Real cost check (Dec 17, 24h of production logs):** 30 logged AI calls cost about $0.04 in tokens total (about 0.14 cents per call). Traffic is small, so the Jan 1, 2027 doubling of `gemini-3.8-flash` pricing adds only cents per day at current volume. Re-check if traffic grows. Note: logged `searchQueries=0` on rating and deals calls, so confirm Google Search grounding is actually running for those (ratings are only shown when grounded).
 >
-> **Still open:** App Review status of iPhone 1.4.0 (widget) and the annual-plan product in App Store Connect (Tyler signs in himself); privacy policy mention of Skimlinks (PR open, needs Tyler's OK to merge); close stale PRs #7 and #8; unset `ADMIN_COMPARE_TOKEN` in Vercel when benchmarking is done. Merges to `main` need Tyler's explicit OK; several of the PRs above were merged without it, so confirm before merging anything.
+> **Still open:** (superseded by the evening update above) close stale PRs #7 and #8; unset `ADMIN_COMPARE_TOKEN` in Vercel when benchmarking is done. Merges to `main` need Tyler's explicit OK; several of the PRs above were merged without it, so confirm before merging anything.
 
 ---
 
