@@ -27,6 +27,7 @@ import type { ProductScanResult } from '../lib/types';
 import { unitPriceLabel } from '../lib/unitPrice';
 import { useRunScan } from '../lib/useRunScan';
 import { cleanCampaignId } from '../lib/reseller';
+import { recordedPriceFromScan } from '../lib/receipts';
 import { yardSaleItemId } from '../lib/yardSale';
 
 export default function ResultScreen() {
@@ -257,6 +258,22 @@ export default function ResultScreen() {
         />
         <BuyTiming r={r} />
         <GiftList r={r} />
+        <SecondaryButton
+          title="Save receipt"
+          onPress={() => {
+            const recorded = recordedPriceFromScan(r);
+            router.push({
+              pathname: '/receipts',
+              params: {
+                source: 'scan',
+                title: r.productName,
+                ...(recorded ? { latest: String(recorded.price) } : {}),
+                ...(recorded?.at ? { latestAt: String(recorded.at) } : {}),
+              },
+            });
+          }}
+          icon={<Ionicons name="receipt-outline" size={18} color={colors.text} />}
+        />
         <Purchases r={r} />
         <PriceComparison r={r} />
         <Coupons r={r} />

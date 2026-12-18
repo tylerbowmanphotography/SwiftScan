@@ -338,6 +338,8 @@ test("account deletion: requires sign-in and confirmation, cancels Pro, removes 
   await c.put("/api/items", { items: [{ id: "a", timestamp: 1, scanResult: { productName: "Thing" } }] });
   assert.equal((await c.put("/api/alerts", { productName: "Thing", brand: "B", targetPrice: 10 })).status, 200);
   await db.set("pro:del@example.com", { status: "active", customerId: "cus_del", subscriptionId: "sub_del", updatedAt: 1 });
+  await db.hset("deadline-reminders:del@example.com", "r_abc1:return", { id: "r_abc1:return", deadline: "2026-12-31" });
+  await db.sadd("deadline-reminders:index", "del@example.com");
   await db.set("weekend:del@example.com", { expiresAt: Date.now() + 1000, updatedAt: 1 });
   await db.set("cus_del", "x"); // unrelated key stays
   await db.set("cust:cus_del", "del@example.com");
@@ -351,6 +353,8 @@ test("account deletion: requires sign-in and confirmation, cancels Pro, removes 
   }
   assert.deepEqual(await db.hgetall("alerts:del@example.com"), {});
   assert.ok(!(await db.smembers("alerts:index")).includes("del@example.com"));
+  assert.deepEqual(await db.hgetall("deadline-reminders:del@example.com"), {});
+  assert.ok(!(await db.smembers("deadline-reminders:index")).includes("del@example.com"));
   assert.equal(await db.get("cus_del"), "x");
   assert.equal((await c.get("/api/items")).status, 401); // signed out
 });

@@ -13,6 +13,7 @@ import { readSessionEmail } from "./auth";
 import { clean, hmac, safeEqual, appOrigin, hashShort, escapeHtml, sendEmail, normalizeEmail } from "./util";
 import { BRAND_BUTTON, BRAND_LINK } from "./brand";
 import { sendPush, type PushMessage } from "./push";
+import { runDeadlineReminders } from "./deadlines";
 import type { Coupon } from "./coupons";
 
 export interface PriceEstimate {
@@ -671,8 +672,14 @@ export function registerAlertRoutes(app: Express, estimate: PriceEstimator, find
     if (!getStore()) return res.status(503).json({ success: false, error: "Database not configured." });
     try {
       const summary = await runAlertCheck({ estimate, origin: appOrigin(req) });
-      console.log("Alert check:", JSON.stringify(summary));
-      res.json({ success: true, ...summary });
+      let reminders = { sent: 0, skipped: 0, failed: 0, emailConfigured: false };
+      try {
+        reminders = await runDeadlineReminders({ origin: appOrigin(req) });
+      } catch (reminderErr: any) {
+        console.warn("Deadline reminder error:", reminderErr?.message || reminderErr);
+      }
+      console.log("Alert check:", JSON.stringify({ ...summary, reminders }));
+      res.json({ success: true, ...summary, reminders });
     } catch (err: any) {
       console.warn("Alert cron error:", err?.message || err);
       res.status(500).json({ success: false, error: "Alert check failed." });

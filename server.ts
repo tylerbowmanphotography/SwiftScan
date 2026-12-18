@@ -8,6 +8,7 @@ import { registerAuthRoutes } from "./server/auth";
 import { registerReferralRoutes } from "./server/referral";
 import { registerAccountRoutes } from "./server/account";
 import { registerAlertRoutes, type PriceEstimate } from "./server/alerts";
+import { registerDeadlineRoutes } from "./server/deadlines";
 import { registerPushRoutes } from "./server/push";
 import { getStore } from "./server/db";
 import { hashShort } from "./server/util";
@@ -27,6 +28,7 @@ import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, ty
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
 import { readPrice } from "./src/utils/prices";
+import { readReceiptDate } from "./src/utils/receipts";
 import { attachObservedPrices } from "./server/observedPrices";
 import {
   CLAUDE_RESERVE_MS,
@@ -654,6 +656,7 @@ These are estimates. If you cannot find a credible price, return {"lowestPrice":
 
 // Saved-item sync, price alerts, and the daily alert cron
 registerAlertRoutes(app, estimateCurrentPrice, (name, brand) => findCouponsForAlert(name, brand));
+registerDeadlineRoutes(app);
 registerPushRoutes(app);
 
 function cleanImageField(value: unknown): string {
@@ -1384,6 +1387,68 @@ Return ONLY valid JSON: {"items": [{"name": "Example Product", "price": 12.99, "
   }
 });
 
+app.post(["/api/read-receipt", "/api/read-receipt/"], async (req, res) => {
+  if (await blockAuxAi(req, res, "model")) return;
+  const image = readScanImage(req.body?.imageBase64, req.body?.mimeType);
+  if (image.ok === false) return res.status(image.status).json(image.body);
+  if (!image.hasPhoto) {
+    return res.status(400).json({ success: false, error: "Photo required." });
+  }
+  if (!resolveGeminiKey().key && !aiProviderHooks()?.gemini) {
+    return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+  }
+  const small = downscaleJpegBase64(image.cleanBase64, PHOTO_FIRST_EDGE);
+  const data = small.shrunk ? small.data : image.cleanBase64;
+  const mime = small.shrunk ? "image/jpeg" : image.detectedMimeType;
+  const prompt = `Read this store receipt photo. Extract only what is clearly printed.
+- "storeName": the store or merchant name printed on the receipt, or null if it is not clearly visible.
+- "purchaseDate": the purchase date printed on the receipt. Prefer YYYY-MM-DD. If the year is not printed, use null. Never guess a year.
+- "items": up to 12 line items that are clearly printed. Each has "name" (the printed description, max 120 characters) and "price" (the amount printed on that line, or null).
+- "total": the printed total, grand total, or amount paid, or null if it is not clearly visible.
+Rules:
+- Never guess, calculate, or invent a store, date, item, or price.
+- Do not add tax or sum the lines to create a total.
+- If a field is missing, blurry, or ambiguous, use null.
+Return ONLY valid JSON: {"storeName": null, "purchaseDate": null, "items": [{"name": "Example", "price": 12.99}], "total": null}`;
+  try {
+    const { text } = await generateWithFallbackRaw(
+      { contents: { parts: [{ inlineData: { mimeType: mime, data } }, { text: prompt }] }, config: { responseMimeType: "application/json" } },
+      {
+        deadline: Date.now() + 25_000,
+        perModelMs: 15_000,
+        models: modelsForScan(false),
+        purpose: "read-receipt",
+        accept: (t) => { extractAndParseJSON(t); },
+      },
+    );
+    const parsed = extractAndParseJSON(text) || {};
+    const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+    const items: { name: string; price: number | null }[] = [];
+    for (const row of rawItems) {
+      if (!row || typeof row !== "object") continue;
+      const name = typeof row.name === "string" ? row.name.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+      if (!name) continue;
+      items.push({ name, price: readPrice(row.price) ?? null });
+      if (items.length >= 12) break;
+    }
+    const storeName = typeof parsed.storeName === "string" ? parsed.storeName.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+    const storeOk = storeName.length >= 2 && !/^(unknown|n\/a|null|none|store)$/i.test(storeName);
+    return res.json({
+      success: true,
+      storeName: storeOk ? storeName : null,
+      purchaseDate: readReceiptDate(parsed.purchaseDate),
+      items,
+      total: readPrice(parsed.total) ?? null,
+    });
+  } catch (err: any) {
+    if (err instanceof GeminiNotConfiguredError) {
+      return res.status(503).json({ success: false, error: "Scanning is temporarily unavailable. Please try again later." });
+    }
+    console.warn("Read receipt failed:", redactSecrets(String(err?.message || err)).slice(0, 200));
+    return res.status(502).json({ success: false, error: "Couldn't read that receipt. You can type it in." });
+  }
+});
+
 // Public price-check pages and product sitemaps. HTML comes from storage (no Gemini, no scan quota).
 registerPricePageRoutes(app);
 
@@ -1396,6 +1461,7 @@ function sendApiNotFound(req: express.Request, res: express.Response) {
       "/api/lookup",
       "/api/read-tag",
       "/api/read-shelf",
+      "/api/read-receipt",
       "/api/scan",
       "/api/ask",
       "/api/coupons",

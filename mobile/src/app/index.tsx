@@ -178,6 +178,14 @@ export default function Home() {
             </Pressable>
           </View>
           <Pressable
+            onPress={() => router.push('/receipts')}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
+          >
+            <Ionicons name="calendar-outline" size={18} color={colors.pink600} />
+            <Text style={styles.secondaryText}>Receipts & deadlines</Text>
+          </Pressable>
+          <Pressable
             onPress={() => router.push('/yard')}
             accessibilityRole="button"
             style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}

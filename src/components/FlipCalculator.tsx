@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Check, Copy, ExternalLink } from 'lucide-react';
+import { Check, Copy, ExternalLink, Receipt } from 'lucide-react';
+import { SAVE_RECEIPT_EVENT, type ReceiptSeed } from '../utils/receipts';
 import { clientEbayCampaignId } from '../utils/affiliate';
 import { formatUsd } from '../utils/money';
 import {
@@ -261,6 +262,22 @@ export function FlipCalculator({
         <StoreLink href={sold} label="eBay sold" />
         <StoreLink href={mercariSearchUrl(productName)} label="Mercari" />
         <StoreLink href={poshmarkSearchUrl(productName)} label="Poshmark" />
+        <button
+          type="button"
+          onClick={() => {
+            const paid = readCost(buy);
+            const detail: ReceiptSeed = {
+              source: 'flip',
+              itemTitle: productName,
+              purchasePrice: paid && paid > 0 ? paid : undefined,
+            };
+            window.dispatchEvent(new CustomEvent(SAVE_RECEIPT_EVENT, { detail }));
+          }}
+          className="ss-btn-secondary min-h-10 px-3 text-xs"
+        >
+          <Receipt size={14} />
+          Save receipt
+        </button>
         <button type="button" onClick={copyListing} className="ss-btn-secondary min-h-10 px-3 text-xs">
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy listing'}

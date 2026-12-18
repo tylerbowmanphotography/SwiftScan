@@ -22,6 +22,7 @@ import { ProductResultView } from './components/ProductResultView';
 import { ScanHistoryDrawer } from './components/ScanHistoryDrawer';
 import { TripDrawer } from './components/TripDrawer';
 import { YardSaleDrawer } from './components/YardSaleDrawer';
+import { ReceiptsDrawer } from './components/ReceiptsDrawer';
 import { FlipsDrawer } from './components/FlipsDrawer';
 import { FlipCompareModal } from './components/FlipCompareModal';
 import { OfflineQueueBanner } from './components/OfflineQueueBanner';
@@ -84,6 +85,7 @@ import {
   captureReferral, applyReferral,
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
+import { parseReceipts, RECEIPT_STORAGE_KEY, SAVE_RECEIPT_EVENT, type ReceiptSeed } from './utils/receipts';
 
 // Survives a strict-mode remount so ?barcode= / ?q= / ?scan=1 only fires once per page load.
 let consumedPriceLaunch = '';
@@ -284,6 +286,15 @@ export default function App() {
     }
   });
   const [isYardOpen, setIsYardOpen] = useState(false);
+  const [isReceiptsOpen, setIsReceiptsOpen] = useState(() => typeof window !== 'undefined' && window.location.pathname.replace(/\/$/, '') === '/receipts');
+  const [receiptSeed, setReceiptSeed] = useState<ReceiptSeed | null>(null);
+  const [receiptCount, setReceiptCount] = useState(() => {
+    try {
+      return parseReceipts(localStorage.getItem(RECEIPT_STORAGE_KEY)).length;
+    } catch {
+      return 0;
+    }
+  });
   const [isFlipsOpen, setIsFlipsOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [flipPrefill, setFlipPrefill] = useState<FlipPrefill | null>(null);
@@ -316,6 +327,26 @@ export default function App() {
       /* ignore storage failure */
     }
   }, [yardItems]);
+
+  useEffect(() => {
+    const refreshCount = () => {
+      try {
+        setReceiptCount(parseReceipts(localStorage.getItem(RECEIPT_STORAGE_KEY)).length);
+      } catch {
+        setReceiptCount(0);
+      }
+    };
+    const onSave = (event: Event) => {
+      setReceiptSeed((event as CustomEvent<ReceiptSeed>).detail || { source: 'manual', itemTitle: '' });
+      setIsReceiptsOpen(true);
+    };
+    window.addEventListener('swiftscan:receipts', refreshCount);
+    window.addEventListener(SAVE_RECEIPT_EVENT, onSave);
+    return () => {
+      window.removeEventListener('swiftscan:receipts', refreshCount);
+      window.removeEventListener(SAVE_RECEIPT_EVENT, onSave);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -950,6 +981,8 @@ export default function App() {
         tripCount={tripItems.length}
         onOpenYard={() => setIsYardOpen(true)}
         yardCount={yardItems.reduce((sum, item) => sum + item.quantity, 0)}
+        onOpenReceipts={() => setIsReceiptsOpen(true)}
+        receiptCount={receiptCount}
         onOpenFlips={() => setIsFlipsOpen(true)}
         flipsCount={activeFlipCount(flips)}
         onOpenSearch={() => setIsSearchOpen(true)}
@@ -1408,6 +1441,22 @@ export default function App() {
         onRemoveItem={(id) => setTripItems((prev) => removeTripItem(prev, id))}
         onClear={() => setTripItems([])}
         onScanMore={() => setIsScannerOpen(true)}
+      />
+
+      <ReceiptsDrawer
+        isOpen={isReceiptsOpen}
+        onClose={() => {
+          setIsReceiptsOpen(false);
+          if (window.location.pathname.replace(/\/$/, '') === '/receipts') {
+            window.history.replaceState({}, '', '/');
+          }
+        }}
+        isPro={accountIsPro}
+        signedIn={!!user}
+        seed={receiptSeed}
+        onSeedUsed={() => setReceiptSeed(null)}
+        onSignIn={() => setAccountModal({ reason: 'Sign in to email a reminder 3 days before a return or warranty deadline.' })}
+        onUpgrade={() => setLimitModal({ message: 'SwiftScan Pro keeps unlimited receipts, exports a CSV, and emails deadline reminders.' })}
       />
 
       <YardSaleDrawer
