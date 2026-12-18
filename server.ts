@@ -1120,18 +1120,18 @@ app.post(["/api/coupons", "/api/coupons/"], async (req, res) => {
 
   try {
     const deadline = Date.now() + 52_000;
-    const ask = () =>
+    const ask = (strong = false) =>
       generateWithFallbackRaw(
         {
           contents: buildCouponPrompt(productName, brand, category),
           config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } },
         },
-        { deadline, perModelMs: 40_000, purpose: "coupons", models: modelsForScan(false) },
+        { deadline, perModelMs: 40_000, purpose: "coupons", models: modelsForScan(strong) },
       );
     let { text, response } = await ask();
     // The model sometimes answers without searching at all; its answer is then worthless. Retry once.
     if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) {
-      ({ text, response } = await ask());
+      ({ text, response } = await ask(true));
     }
     const parsed = extractAndParseJSON(text);
     const grounded = groundedSources(response);
@@ -1168,13 +1168,13 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
   }
   try {
     const deadline = Date.now() + 40_000;
-    const ask = () =>
+    const ask = (strong = false) =>
       generateWithFallbackRaw(
         { contents: buildRatingPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-        { deadline, perModelMs: 30_000, purpose: "rating", models: modelsForScan(false) },
+        { deadline, perModelMs: 30_000, purpose: "rating", models: modelsForScan(strong) },
       );
     let { text, response } = await ask();
-    if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 12_000) ({ text, response } = await ask());
+    if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 12_000) ({ text, response } = await ask(true));
     const grounded = groundedSources(response);
     const rating = cleanRating(extractAndParseJSON(text), grounded.domains, grounded.redirects);
     if (db) await db.set(key, { rating }, { ex: rating ? 7 * 86400 : 86400 }).catch(() => {});
@@ -1197,13 +1197,13 @@ async function findCouponsForAlert(productName: string, brand?: string) {
     } catch {}
   }
   const deadline = Date.now() + 52_000;
-  const ask = () =>
+  const ask = (strong = false) =>
     generateWithFallbackRaw(
       { contents: buildCouponPrompt(productName, brand), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-      { deadline, perModelMs: 40_000, purpose: "coupon-alert", models: modelsForScan(false) },
+      { deadline, perModelMs: 40_000, purpose: "coupon-alert", models: modelsForScan(strong) },
     );
   let { text, response } = await ask();
-  if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask());
+  if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask(true));
   const grounded = groundedSources(response);
   const coupons = cleanCoupons(extractAndParseJSON(text), grounded.domains, new Date(), grounded.redirects);
   if (db) await db.set(key, { coupons, links: fallbackCouponLinks(productName, brand), searchedAt: new Date().toISOString() } as CouponResult, { ex: couponCacheSeconds() }).catch(() => {});
@@ -1228,13 +1228,13 @@ app.get(["/api/deals", "/api/deals/"], async (req, res) => {
   }
   try {
     const deadline = Date.now() + 52_000;
-    const ask = () =>
+    const ask = (strong = false) =>
       generateWithFallbackRaw(
         { contents: buildStoreDealsPrompt(storeName), config: { tools: [{ googleSearch: {} }], thinkingConfig: { thinkingLevel: COUPON_THINKING } } },
-        { deadline, perModelMs: 40_000, purpose: "deals", models: modelsForScan(false) },
+        { deadline, perModelMs: 40_000, purpose: "deals", models: modelsForScan(strong) },
       );
     let { text, response } = await ask();
-    if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask());
+    if (groundedSources(response).domains.size === 0 && deadline - Date.now() > 15_000) ({ text, response } = await ask(true));
     const grounded = groundedSources(response);
     const coupons = cleanCoupons(extractAndParseJSON(text), grounded.domains, new Date(), grounded.redirects);
     const result: CouponResult = { coupons, links: empty.links, searchedAt: new Date().toISOString() };
