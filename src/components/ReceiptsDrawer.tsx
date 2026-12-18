@@ -22,6 +22,7 @@ import {
   prefillFromReceiptScan,
   receiptsToCsv,
   priceAdjustment,
+  priceDropWatch,
   recordedPriceFromScan,
   recordCheckedPrice,
   removeReceipt,
@@ -370,9 +371,24 @@ export function ReceiptsDrawer({ isOpen, onClose, isPro, signedIn, seed, onSeedU
         return;
       }
     }
+    // Also watch for a price drop while the price-match or return window is open (re-checked every few days).
+    const watch = priceDropWatch(receipt);
+    let watching = false;
+    if (watch) {
+      const drop = await saveDeadlineReminder({
+        receiptId: receipt.id,
+        kind: 'pricedrop',
+        itemTitle: receipt.itemTitle,
+        storeName: receipt.storeName,
+        deadline: watch.deadlineYmd,
+        paidPrice: receipt.purchasePrice,
+        enabled: turningOn,
+      });
+      watching = turningOn && drop.ok && drop.saved;
+    }
     const next = upsertReceipt(list, { ...receipt, emailReminder: turningOn }, { isPro: true, id: receipt.id });
     if (!next.error) commit(next.receipts);
-    setNotice(turningOn ? `We'll email you ${REMINDER_LEAD_DAYS} days before the deadline.` : 'Email reminder turned off.');
+    setNotice(turningOn ? `We'll email you ${REMINDER_LEAD_DAYS} days before the deadline${watching ? ', and if the price drops while you can still get money back' : ''}.` : 'Email reminder turned off.');
   };
 
   const hint = storePolicyHint(form.storeName);
@@ -575,7 +591,7 @@ export function ReceiptsDrawer({ isOpen, onClose, isPro, signedIn, seed, onSeedU
             );
           })}
           <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-            Free keeps {FREE_RECEIPT_LIMIT} receipts. Pro keeps unlimited receipts, exports CSV, and can email a reminder {REMINDER_LEAD_DAYS} days before a return or warranty deadline.
+            Free keeps {FREE_RECEIPT_LIMIT} receipts. Pro keeps unlimited receipts, exports CSV, and can email a reminder {REMINDER_LEAD_DAYS} days before a return or warranty deadline, plus a heads-up if the price drops while you can still get money back.
           </p>
         </div>
       </aside>

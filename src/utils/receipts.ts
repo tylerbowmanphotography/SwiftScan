@@ -361,6 +361,13 @@ export function priceMatchWindow(
   return { deadlineYmd, daysLeft, policy: null, via: daysLeft != null && daysLeft >= 0 ? 'return' : null };
 }
 
+/** The window to watch for a price drop after purchase, or null when there's no paid price or the window has closed. */
+export function priceDropWatch(receipt: Receipt, now = Date.now()): { deadlineYmd: string } | null {
+  if (!(receipt.purchasePrice > 0)) return null;
+  const w = priceMatchWindow(receipt, now);
+  return w.via && w.deadlineYmd && (w.daysLeft ?? -1) >= 0 ? { deadlineYmd: w.deadlineYmd } : null;
+}
+
 export function priceAdjustment(receipt: Receipt, now = Date.now()): PriceAdjustment {
   const window = priceMatchWindow(receipt, now);
   const savings = priceDropSavings(receipt.purchasePrice, receipt.latestPrice);

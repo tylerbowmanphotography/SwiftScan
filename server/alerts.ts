@@ -698,10 +698,12 @@ export function registerAlertRoutes(app: Express, estimate: PriceEstimator, find
     if (!safeEqual(header, `Bearer ${cronSecret}`)) return res.status(401).json({ success: false, error: "Unauthorized." });
     if (!getStore()) return res.status(503).json({ success: false, error: "Database not configured." });
     try {
+      const cronStarted = Date.now();
       const summary = await runAlertCheck({ estimate, origin: appOrigin(req) });
       let reminders = { sent: 0, skipped: 0, failed: 0, emailConfigured: false };
       try {
-        reminders = await runDeadlineReminders({ origin: appOrigin(req) });
+        // Receipt price-drop checks only start in the first 30s, so the 60s function limit holds.
+        reminders = await runDeadlineReminders({ origin: appOrigin(req), estimate, startedAt: cronStarted, budgetMs: 30_000 });
       } catch (reminderErr: any) {
         console.warn("Deadline reminder error:", reminderErr?.message || reminderErr);
       }

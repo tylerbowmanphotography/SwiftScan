@@ -14,6 +14,7 @@ import {
   prefillFromReceiptScan,
   priceAdjustment,
   priceDropSavings,
+  priceDropWatch,
   readReceiptDate,
   receiptsToCsv,
   recordCheckedPrice,
@@ -252,4 +253,13 @@ test("storage fit drops photos before receipts, and scans do not invent prices",
     recordedPriceFromScan({ goodPrice: 40, priceHistory: { points: [{ t: 1, price: 90 }, { t: 5, price: 70 }] } }),
     { price: 70, at: 5 },
   );
+});
+
+test("price-drop watch runs to the store's price-match window, needs a paid price, and ends when the window closes", () => {
+  const target = saved({ storeName: "Target", purchaseDate: "2026-12-01" });
+  assert.deepEqual(priceDropWatch(target, noon(2026, 12, 5)), { deadlineYmd: "2026-12-15" });
+  assert.equal(priceDropWatch(target, noon(2026, 12, 20)), null);
+  const other = saved({ storeName: "Corner Shop", returnPreset: "custom", returnDays: 30, purchaseDate: "2026-12-01" } as any);
+  assert.equal(priceDropWatch(other, noon(2026, 12, 5))?.deadlineYmd, "2026-12-31");
+  assert.equal(priceDropWatch({ ...target, purchasePrice: 0 }, noon(2026, 12, 5)), null);
 });
