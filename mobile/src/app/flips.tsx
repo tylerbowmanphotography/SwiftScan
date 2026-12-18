@@ -135,6 +135,22 @@ export default function FlipsScreen() {
             <Text style={styles.paid}>Paid {money(flip.buyPrice)}</Text>
             <Text style={styles.note}>{[flip.source, formatDateInput(flip.boughtAt)].filter(Boolean).join(' · ')}</Text>
             {flip.note ? <Text style={styles.note}>{flip.note}</Text> : null}
+            <Pressable
+              onPress={() => router.push({
+                pathname: '/receipts',
+                params: {
+                  source: 'flip',
+                  title: flip.productName,
+                  price: String(flip.buyPrice),
+                  date: formatDateInput(flip.boughtAt),
+                  ...(flip.source ? { store: flip.source } : {}),
+                },
+              })}
+              accessibilityRole="button"
+              accessibilityLabel={`Save ${flip.productName} as a receipt`}
+            >
+              <Text style={styles.paid}>Save receipt</Text>
+            </Pressable>
             {flip.status === 'sold' ? (
               <Text style={styles.note}>
                 Sold {flip.salePrice ? money(flip.salePrice) : '—'}

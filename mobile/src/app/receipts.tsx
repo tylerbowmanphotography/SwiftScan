@@ -157,7 +157,7 @@ export default function ReceiptsScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { user, usage } = useApp();
   const isPro = !!(user?.isPro || usage?.isPro);
-  const params = useLocalSearchParams<{ title?: string; price?: string; latest?: string; latestAt?: string; source?: string }>();
+  const params = useLocalSearchParams<{ title?: string; price?: string; latest?: string; latestAt?: string; source?: string; store?: string; date?: string }>();
   const [list, setList] = useState<Receipt[]>([]);
   const [ready, setReady] = useState(false);
   const [filter, setFilter] = useState<DeadlineFilter>('all');
@@ -191,13 +191,17 @@ export default function ReceiptsScreen() {
     const title = typeof params.title === 'string' ? params.title : '';
     const price = typeof params.price === 'string' ? params.price : '';
     const latest = typeof params.latest === 'string' ? params.latest : '';
+    const store = typeof params.store === 'string' ? params.store : '';
+    const date = typeof params.date === 'string' ? params.date : '';
     if (!title && !price && !latest) return;
-    const key = `${params.source || ''}|${title}|${price}|${latest}`;
+    const key = `${params.source || ''}|${title}|${price}|${latest}|${store}|${date}`;
     if (seeded.current === key) return;
     seeded.current = key;
     const draft = draftFromSeed({
       source: params.source === 'flip' ? 'flip' : 'scan',
       itemTitle: title,
+      storeName: store || undefined,
+      purchaseDate: date || undefined,
       purchasePrice: price ? Number(price) : undefined,
       latestPrice: latest ? Number(latest) : undefined,
       latestPriceAt: typeof params.latestAt === 'string' && params.latestAt ? Number(params.latestAt) : undefined,
@@ -206,7 +210,7 @@ export default function ReceiptsScreen() {
     setEditingId(null);
     setShowForm(true);
     setReturnTouched(false);
-  }, [params.title, params.price, params.latest, params.latestAt, params.source]);
+  }, [params.title, params.price, params.latest, params.latestAt, params.source, params.store, params.date]);
 
   const commit = async (next: Receipt[]) => {
     const saved = await persist(next);
