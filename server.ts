@@ -25,6 +25,7 @@ import { buildRatingPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, ty
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
 import { readPrice } from "./src/utils/prices";
+import { attachObservedPrices } from "./server/observedPrices";
 import {
   CLAUDE_RESERVE_MS,
   GeminiNotConfiguredError,
@@ -877,7 +878,8 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
         const history = historyKey ? await recordPriceHistory(historyKey, hit) : null;
         const body = history ? { ...hit, priceHistory: history } : hit;
         // Cache hit keeps the original checked date. A missing page is created from the stored result (no Gemini).
-        const data = await sharePayload(body, { barcode: normalizedCode || hit?.identification?.upc, onlyIfMissing: true });
+        const shared = await sharePayload(body, { barcode: normalizedCode || hit?.identification?.upc, onlyIfMissing: true });
+        const data = await attachObservedPrices(shared, normalizedCode || (linkCode?.ok ? linkCode.code : undefined) || hit?.identification?.upc);
         return res.json({ success: true, found: true, data, cached: true, ...(history ? { history } : {}) });
       }
     } catch (err: any) {
@@ -1007,9 +1009,13 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
         if (linkCode?.ok) await rememberBarcode(linkCode.code, normalized);
         const history = historyKey ? await recordPriceHistory(historyKey, normalized) : null;
         const body = history ? { ...normalized, priceHistory: history } : normalized;
-        const data = await sharePayload(body, {
+        const shared = await sharePayload(body, {
           barcode: normalizedCode || (linkCode?.ok ? linkCode.code : undefined) || normalized.identification?.upc,
         });
+        const data = await attachObservedPrices(
+          shared,
+          normalizedCode || (linkCode?.ok ? linkCode.code : undefined) || normalized.identification?.upc,
+        );
         return res.json({ success: true, found: true, data, ...(history ? { history } : {}) });
       } catch (jsonErr) {
         console.warn("JSON parse error:", jsonErr);

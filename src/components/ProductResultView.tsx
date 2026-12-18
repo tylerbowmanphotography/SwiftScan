@@ -54,6 +54,8 @@ import { GiftListCard } from './GiftListCard';
 import { BuyTimingCard } from './BuyTimingCard';
 import { PurchaseCard } from './PurchaseCard';
 import { CompareModal } from './CompareModal';
+import { DealMeterCard } from './DealMeterCard';
+import { HaggleCard } from './HaggleCard';
 
 function StarRatingLink({ stars, count, source, sourceUrl }: { stars: number; count?: number; source: string; sourceUrl: string }) {
   const fills = starFills(stars);
@@ -101,6 +103,7 @@ interface ProductResultViewProps {
   inTrip?: boolean;
   onAddToYardSale?: () => void;
   inYardSale?: boolean;
+  onLogBought?: () => void;
 }
 
 export const ProductResultView: React.FC<ProductResultViewProps> = ({
@@ -119,6 +122,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   inTrip = false,
   onAddToYardSale,
   inYardSale = false,
+  onLogBought,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -469,6 +473,18 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
               </button>
             )}
 
+            {onLogBought && (
+              <button
+                type="button"
+                onClick={onLogBought}
+                className="px-4 min-h-11 rounded-xl bg-pink-600 text-white text-sm font-bold whitespace-nowrap transition-colors flex items-center gap-2"
+                title="Log this item as bought"
+              >
+                <DollarSign size={15} />
+                <span>Log as bought</span>
+              </button>
+            )}
+
             {onAddToYardSale && (
               <button
                 type="button"
@@ -637,6 +653,9 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
           </p>
         ) : null}
       </div>
+
+      <DealMeterCard result={result} />
+      <HaggleCard key={result.productName} defaultSale={typeof result.goodPrice === 'number' && result.goodPrice > 0 ? result.goodPrice : undefined} />
 
       <SaleCheckCard result={result} onWatchPrice={onWatchPrice} prefill={salePrefill} onPrefillUsed={onSalePrefillUsed} />
       <BuyTimingCard result={result} />

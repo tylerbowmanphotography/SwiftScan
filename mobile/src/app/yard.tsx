@@ -102,6 +102,23 @@ export default function YardScreen() {
                   <Ionicons name="trash-outline" size={18} color={colors.textFaint} />
                 </Pressable>
               </View>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/flips',
+                    params: {
+                      name: item.productName,
+                      brand: item.brand || '',
+                      source: 'Yard sale',
+                      resale: item.fairPrice ? String(item.fairPrice) : '',
+                      cost: item.askingPrice ? String(item.askingPrice) : '',
+                    },
+                  })
+                }
+                accessibilityRole="button"
+              >
+                <Text style={styles.bought}>Log as bought</Text>
+              </Pressable>
               <Text style={styles.fairLine}>
                 {item.fairPrice == null
                   ? 'Fair unknown'
@@ -145,6 +162,7 @@ export default function YardScreen() {
             </Card>
           ))}
 
+          <SecondaryButton title="Compare side by side" onPress={() => router.push('/flip-compare')} icon={<Ionicons name="git-compare-outline" size={18} color={colors.text} />} />
           <PrimaryButton title="Scan next item" onPress={() => startScan('scan')} icon={<Ionicons name="scan" size={20} color="#fff" />} />
           <SecondaryButton title="Search by name" onPress={() => startScan('search')} icon={<Ionicons name="search" size={18} color={colors.textMuted} />} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -177,6 +195,7 @@ function makeStyles(colors: ColorPalette) {
     fairVal: { color: colors.pink600, fontSize: 24, fontWeight: '900' },
     itemTitle: { color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 20 },
     fairLine: { color: colors.pink600, fontSize: 14, fontWeight: '800' },
+    bought: { color: colors.pink600, fontSize: 13, fontWeight: '800' },
     inputs: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
     input: {
       height: 40,

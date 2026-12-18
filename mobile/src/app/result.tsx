@@ -7,6 +7,8 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
+import { DealMeter } from '../components/DealMeter';
+import { HaggleCard } from '../components/HaggleCard';
 import { GiftList } from '../components/GiftList';
 import { Purchases } from '../components/Purchases';
 import { SaleCheck } from '../components/SaleCheck';
@@ -201,6 +203,23 @@ export default function ResultScreen() {
             icon={<Ionicons name={inTrip ? 'cart' : 'cart-outline'} size={17} color={inTrip ? colors.pink400 : colors.textMuted} />}
           />
         </View>
+        <SecondaryButton
+          title="Log as bought"
+          onPress={() =>
+            router.push({
+              pathname: '/flips',
+              params: {
+                name: r.productName,
+                brand: r.brand || '',
+                upc: r.identification?.upc || '',
+                resale: typeof r.goodPrice === 'number' && r.goodPrice > 0 ? String(r.goodPrice) : '',
+              },
+            })
+          }
+          icon={<Ionicons name="wallet-outline" size={17} color={colors.pink400} />}
+        />
+        <DealMeter result={r} />
+        <HaggleCard key={item.id} defaultSale={typeof r.goodPrice === 'number' && r.goodPrice > 0 ? r.goodPrice : undefined} />
         <SecondaryButton
           title={inYard ? 'In yard sale · View' : 'Add to yard sale'}
           onPress={() => {
