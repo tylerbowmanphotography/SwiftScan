@@ -23,6 +23,8 @@ import {
   buildSitemapIndex,
   renderPricePage,
   isIndexable,
+  relatedPages,
+  pageHistory,
   type PricePageRecord,
 } from "../server/pricePages";
 // @ts-ignore plain JS module
@@ -344,4 +346,40 @@ test("publishing dedupes slugs, keeps checked dates on cache hits, and the publi
     setStoreForTests(undefined);
     await new Promise((resolve) => server.close(() => resolve(undefined)));
   }
+});
+
+test("product pages link to related pages in the same category and brand, newest first, never themselves", async () => {
+  const db = new MemoryStore();
+  const base = { msrp: 100, goodPrice: 80, greatDealPrice: 70, priceComparison: [] } as any;
+  const a = await publishPricePage(db, { ...base, productName: "Acme Kettle One", brand: "Acme", category: "Kitchen" }, { checkedAt: 1_000 });
+  await publishPricePage(db, { ...base, productName: "Other Toaster", brand: "Other", category: "Kitchen" }, { checkedAt: 3_000 });
+  await publishPricePage(db, { ...base, productName: "Acme Drill", brand: "Acme", category: "Tools" }, { checkedAt: 2_000 });
+  await publishPricePage(db, { productName: "Unpriced Kettle", brand: "Acme", category: "Kitchen" }, { checkedAt: 4_000 });
+  const related = await relatedPages(db, a!);
+  assert.deepEqual(related.map((r) => r.name), ["Other Toaster", "Acme Drill"]);
+  const html = renderPricePage(a!, { now: 2_000, related });
+  assert.match(html, /More Kitchen price checks/);
+  assert.match(html, /href="\/p\/other-toaster"/);
+  assert.match(html, /href="\/prices">Browse all price checks/);
+  assert.doesNotMatch(renderPricePage(a!, { now: 2_000 }), /More Kitchen price checks/);
+});
+
+test("product pages show price history only from two or more recorded prices", async () => {
+  const db = new MemoryStore();
+  const page = await publishPricePage(db, { productName: "History Lamp", msrp: 50, goodPrice: 40 }, { checkedAt: 1_000 });
+  assert.equal(await pageHistory(db, page!), null);
+  const { observationKey } = await import("../src/utils/priceStats");
+  const day = 86_400_000;
+  await db.set(`pobs:v1:${observationKey(undefined, "History Lamp")}`, [
+    { t: 1 * day, price: 39.99 },
+    { t: 4 * day, price: 44 },
+    { t: 6 * day, price: 42 },
+  ]);
+  const history = await pageHistory(db, page!);
+  assert.equal(history?.count, 3);
+  const html = renderPricePage(page!, { now: 2_000, history });
+  assert.match(html, /Price history/);
+  assert.match(html, /Across 3 SwiftScan price checks over 5 days/);
+  assert.match(html, /\$39\.99/);
+  assert.match(html, /not a full store price history/);
 });
