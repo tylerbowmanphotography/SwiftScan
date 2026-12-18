@@ -357,6 +357,7 @@ test("product pages link to related pages in the same category and brand, newest
   await publishPricePage(db, { productName: "Unpriced Kettle", brand: "Acme", category: "Kitchen" }, { checkedAt: 4_000 });
   const related = await relatedPages(db, a!);
   assert.deepEqual(related.map((r) => r.name), ["Other Toaster", "Acme Drill"]);
+  assert.ok(related.every((r) => !r.recent));
   const html = renderPricePage(a!, { now: 2_000, related });
   assert.match(html, /More Kitchen price checks/);
   assert.match(html, /href="\/p\/other-toaster"/);
@@ -382,4 +383,20 @@ test("product pages show price history only from two or more recorded prices", a
   assert.match(html, /Across 3 SwiftScan price checks over 5 days/);
   assert.match(html, /\$39\.99/);
   assert.match(html, /not a full store price history/);
+});
+
+test("related links group by the broad category and fill up with recent price checks", async () => {
+  const db = new MemoryStore();
+  const base = { msrp: 100, goodPrice: 80, greatDealPrice: 70 } as any;
+  const mixer = await publishPricePage(db, { ...base, productName: "Stand Mixer", brand: "KA", category: "Kitchen Appliances / Small Appliances" }, { checkedAt: 1_000 });
+  await publishPricePage(db, { ...base, productName: "Blender", brand: "Vita", category: "Kitchen Appliances" }, { checkedAt: 2_000 });
+  await publishPricePage(db, { ...base, productName: "Chocolate", brand: "Cad", category: "Milk chocolates" }, { checkedAt: 3_000 });
+  const related = await relatedPages(db, mixer!);
+  assert.deepEqual(related.map((r) => [r.name, !!r.recent]), [["Blender", false], ["Chocolate", true]]);
+  assert.match(renderPricePage(mixer!, { now: 2_000, related }), /Related price checks/);
+  const choc = (await relatedPages(db, (await db.get("pricepage:v1:chocolate"))!)).map((r) => r.recent);
+  assert.deepEqual(choc, [true, true]);
+  const lonely = await publishPricePage(db, { ...base, productName: "Kite", category: "Toys" }, { checkedAt: 4_000 });
+  const rec = await relatedPages(db, lonely!);
+  assert.match(renderPricePage(lonely!, { now: 5_000, related: rec }), /Recent price checks/);
 });
