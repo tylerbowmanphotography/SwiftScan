@@ -19,7 +19,7 @@ import {
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
 import * as api from './api';
-import { ANNUAL_PRO_PRODUCT_ID, appleProductIds, findAnnualProduct, findMonthlyProduct, MONTHLY_PRO_PRODUCT_ID } from './iapProducts';
+import { ANNUAL_PRO_PRODUCT_ID, YEARLY_PRO_PRODUCT_ID, appleProductIds, findAnnualProduct, findMonthlyProduct, MONTHLY_PRO_PRODUCT_ID } from './iapProducts';
 import { useApp } from './store';
 
 export const DEFAULT_PRO_PRODUCT_ID = MONTHLY_PRO_PRODUCT_ID;
@@ -121,7 +121,7 @@ function IapEngine({ productIds, children }: { productIds: string[]; children: R
   useEffect(() => {
     if (!iap.connected) return;
     let cancelled = false;
-    const monthlyOnly = productIds.filter((id) => id !== ANNUAL_PRO_PRODUCT_ID);
+    const monthlyOnly = productIds.filter((id) => id !== ANNUAL_PRO_PRODUCT_ID && id !== YEARLY_PRO_PRODUCT_ID);
     // Ask for annual too. If StoreKit rejects the unknown product, retry monthly so
     // the paywall still works before the annual product exists in App Store Connect.
     iap
