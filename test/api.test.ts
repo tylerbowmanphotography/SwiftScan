@@ -186,6 +186,30 @@ test("sign-in: code flow, wrong code, session cookie, logout", async () => {
   assert.equal((await c.get("/api/config")).json.user, null);
 });
 
+test("App Review demo sign-in uses the fixed code, sends no email, and is a free account", async () => {
+  process.env.APP_REVIEW_EMAIL = "Review@SwiftScan.store";
+  process.env.APP_REVIEW_CODE = "246810";
+  try {
+    const c = new Client();
+    const before = sent.length;
+    assert.equal((await c.post("/api/auth/request", { email: "review@swiftscan.store" })).status, 200);
+    assert.equal(sent.length, before, "no email for the review account");
+    assert.equal((await c.post("/api/auth/verify", { email: "review@swiftscan.store", code: "135791" })).status, 401);
+    assert.equal((await c.post("/api/auth/verify", { email: "review@swiftscan.store", code: "246810" })).status, 200);
+    const cfg = (await c.get("/api/config")).json;
+    assert.equal(cfg.user.email, "review@swiftscan.store");
+    assert.equal(cfg.user.isPro, false);
+    // everyone else still gets an emailed code, and the fixed code doesn't work for them
+    const other = new Client();
+    await other.post("/api/auth/request", { email: "pat@example.com" });
+    assert.equal(sent.length, before + 1);
+    assert.equal((await other.post("/api/auth/verify", { email: "pat@example.com", code: "246810" })).status, 401);
+  } finally {
+    delete process.env.APP_REVIEW_EMAIL;
+    delete process.env.APP_REVIEW_CODE;
+  }
+});
+
 test("sign-in: attempt lockout, rate limit, email failure", async () => {
   const c = new Client();
   await c.post("/api/auth/request", { email: "lock@example.com" });
@@ -576,6 +600,7 @@ test("apple iap: annual product is offered beside monthly and verifies as Pro", 
   const ids = (await c.get("/api/config")).json.iap.apple.productIds as string[];
   assert.ok(ids.includes("store.swiftscan.app.pro.monthly"));
   assert.ok(ids.includes("store.swiftscan.app.pro.annual"));
+  assert.ok(ids.includes("store.swiftscan.app.pro.yearly"));
   assert.ok(ids.indexOf("store.swiftscan.app.pro.monthly") < ids.indexOf("store.swiftscan.app.pro.annual"));
   await signIn(c, "annual@example.com");
   const ok = await c.post("/api/iap/apple", {

@@ -112,6 +112,24 @@ export default function ProScreen() {
         </Card>
       ) : !user ? (
         <View style={{ gap: 10 }}>
+          {monthlyProduct || annualProduct ? (
+            <View style={styles.planGrid}>
+              {annualProduct ? (
+                <View style={styles.planCard}>
+                  <Text style={styles.planName}>Annual</Text>
+                  <Text style={styles.planPrice}>{`${annualProduct.displayPrice}/year`}</Text>
+                </View>
+              ) : null}
+              {monthlyProduct ? (
+                <View style={styles.planCard}>
+                  <Text style={styles.planName}>Monthly</Text>
+                  <Text style={styles.planPrice}>{`${monthlyProduct.displayPrice}/month`}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : loadingProduct ? (
+            <ActivityIndicator color={colors.pink400} style={{ paddingVertical: 12 }} />
+          ) : null}
           <PrimaryButton title="Sign in to subscribe" onPress={() => router.push('/account')} icon={<Ionicons name="mail-outline" size={18} color="#fff" />} />
           <Text style={[styles.muted, { textAlign: 'center' }]}>
             Pro belongs to your SwiftScan account, so it works on the website and every device you sign in on. Sign-in is a one-time email code, no password.

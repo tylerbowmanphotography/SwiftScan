@@ -26,6 +26,8 @@ export const appleAppId = () => Number(clean(process.env.APPLE_APP_ID)) || 68239
 /** Product IDs that unlock Pro. Must match the subscriptions created in App Store Connect. */
 export const APPLE_PRO_MONTHLY_ID = "store.swiftscan.app.pro.monthly";
 export const APPLE_PRO_ANNUAL_ID = "store.swiftscan.app.pro.annual";
+/** The yearly plan as created in App Store Connect (IDs can't be renamed, so both count). */
+export const APPLE_PRO_YEARLY_ID = "store.swiftscan.app.pro.yearly";
 
 /**
  * Monthly and annual are always recognized. APPLE_PRO_PRODUCT_IDS can add more,
@@ -36,7 +38,7 @@ export function appleProProductIds(): string[] {
   const fromEnv = clean(process.env.APPLE_PRO_PRODUCT_IDS).split(/[,\s]+/).filter(Boolean);
   const ids = fromEnv.length ? fromEnv : [APPLE_PRO_MONTHLY_ID];
   const out: string[] = [];
-  for (const id of [...ids, APPLE_PRO_MONTHLY_ID, APPLE_PRO_ANNUAL_ID]) {
+  for (const id of [...ids, APPLE_PRO_MONTHLY_ID, APPLE_PRO_YEARLY_ID, APPLE_PRO_ANNUAL_ID]) {
     if (id && !out.includes(id)) out.push(id);
   }
   return out;

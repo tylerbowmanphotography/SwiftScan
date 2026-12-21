@@ -92,6 +92,16 @@ function codeEmail(code: string) {
 
 // ---- routes ---------------------------------------------------------------
 
+/**
+ * Demo sign-in for Apple's App Review: APP_REVIEW_EMAIL plus a fixed 6-digit APP_REVIEW_CODE, both set on the host.
+ * It's an ordinary free account (not Pro) so reviewers see the subscription offer. Off when either is unset.
+ */
+export function appReviewLogin(): { email: string; code: string } | null {
+  const email = normalizeEmail(process.env.APP_REVIEW_EMAIL);
+  const code = clean(process.env.APP_REVIEW_CODE).replace(/\s/g, "");
+  return email && /^\d{6}$/.test(code) ? { email, code } : null;
+}
+
 export function registerAuthRoutes(app: Express) {
   app.post(["/api/auth/request", "/api/auth/request/"], async (req, res) => {
     if (!isAuthEnabled()) {
@@ -106,6 +116,12 @@ export function registerAuthRoutes(app: Express) {
         (await rateLimited(`rl:auth:ip:${hashShort(clientIp(req))}`, 20, 60 * 60))
       ) {
         return res.status(429).json({ success: false, error: "Too many sign-in attempts. Please wait a few minutes and try again." });
+      }
+      const review = appReviewLogin();
+      if (review && review.email === email) {
+        // App Review can't read our emails: their demo account uses a fixed code set on the host. No email is sent.
+        await s.set(`code:${hashShort(email, 32)}`, { h: hmac(`code.${email}.${review.code}`, 40), a: 0 }, { ex: CODE_TTL_SEC });
+        return res.json({ success: true });
       }
       const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
       await s.set(`code:${hashShort(email, 32)}`, { h: hmac(`code.${email}.${code}`, 40), a: 0 }, { ex: CODE_TTL_SEC });
