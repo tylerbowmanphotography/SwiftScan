@@ -3,7 +3,7 @@ import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { registerMonetizationRoutes, scanQuota } from "./server/monetization";
-import { ADS_TXT_BODY } from "./server/adsTxt";
+import { ADS_TXT_BODY, APP_ADS_TXT_BODY } from "./server/adsTxt";
 import { registerAuthRoutes } from "./server/auth";
 import { registerReferralRoutes } from "./server/referral";
 import { registerAccountRoutes } from "./server/account";
@@ -299,6 +299,12 @@ registerAccountRoutes(app);
 registerMonetizationRoutes(app);
 
 // Health check endpoint
+app.get(["/app-ads.txt", "/app-ads.txt/"], (_req, res) => {
+  res.set("Content-Type", "text/plain; charset=utf-8");
+  res.set("Cache-Control", "public, max-age=3600");
+  res.status(200).send(APP_ADS_TXT_BODY);
+});
+
 app.get(["/ads.txt", "/ads.txt/"], (_req, res) => {
   res.set("Content-Type", "text/plain; charset=utf-8");
   res.set("Cache-Control", "public, max-age=3600");

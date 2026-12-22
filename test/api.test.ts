@@ -1089,3 +1089,23 @@ test("proSource: Apple records say apple, owner accounts say owner", async () =>
     setStoreForTests(null);
   }
 });
+
+test("watching a rewarded ad adds 3 scans today, once, and only after Google's callback", async () => {
+  const c = new Client();
+  assert.equal((await c.get("/api/config")).json.usage.limit, 2);
+  const tok = await c.post("/api/ads/reward-token");
+  assert.equal(tok.status, 200, tok.text);
+  assert.equal(tok.json.adUnitId, "ca-app-pub-4192645455774507/1484216754");
+  assert.equal((await c.get("/api/config")).json.usage.limit, 2, "nothing until the callback");
+  const { grantReward } = await import("../server/rewardedAds");
+  const s = (await import("../server/db")).getStore()!;
+  assert.equal(await grantReward(s, tok.json.token, "tx-api-1"), "granted");
+  const cfg = (await c.get("/api/config")).json;
+  assert.equal(cfg.usage.limit, 5);
+  assert.equal(cfg.usage.remaining, 5);
+  assert.equal((await c.post("/api/ads/reward-token")).status, 429);
+  // unsigned callbacks are refused; the AdMob setup ping (no query) gets 200
+  assert.equal((await c.get("/api/ads/reward-callback?custom_data=x&transaction_id=y&signature=zz&key_id=1")).status, 403);
+  assert.equal((await c.get("/api/ads/reward-callback")).status, 200);
+  assert.equal((await c.get("/app-ads.txt")).text, "google.com, pub-4192645455774507, DIRECT, f08c47fec0942fa0\n");
+});

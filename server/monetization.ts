@@ -16,6 +16,7 @@ import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat
 import { countsAsBillableScan } from "./scanCount";
 import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
 import { applyEbayPartner, ebaySearchUrl } from "../src/utils/reseller";
+import { adBonusToday, registerRewardedAdRoutes } from "./rewardedAds";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -458,6 +459,12 @@ function deviceId(req: Request, res?: Response): string | null {
   return id;
 }
 
+/** Who an ad reward belongs to: this device (signed quota cookie) and, when signed in, the account. */
+function rewardOwner(req: Request, email: string | null): { device?: string; user?: string } {
+  const dev = deviceId(req);
+  return { ...(dev ? { device: dev } : {}), ...(email ? { user: hashShort(email) } : {}) };
+}
+
 const QUOTA_TTL = 60 * 60 * 48;
 type QuotaKeys = { device?: string; ip: string; user?: string };
 
@@ -481,8 +488,8 @@ interface UsageDetail extends Usage {
   source: "db" | "cookie";
 }
 
-function buildUsage(pro: boolean, used: number, ipUsed: number, allow?: { balance: number; spentToday: number }): Usage {
-  const base = getFreeScanLimit();
+function buildUsage(pro: boolean, used: number, ipUsed: number, allow?: { balance: number; spentToday: number }, adBonus = 0): Usage {
+  const base = getFreeScanLimit() + (pro ? 0 : Math.max(0, adBonus));
   const balance = Math.max(0, Math.floor(allow?.balance || 0));
   const spentToday = !pro && Number.isFinite(base) ? Math.max(0, Math.floor(allow?.spentToday || 0)) : 0;
   // spentToday keeps the daily cap stable after a bonus scan is moved out of the balance.
@@ -513,13 +520,14 @@ export async function getUsageDetail(req: Request, res?: Response): Promise<Usag
         (email ? proRecordActive(await getProRecord(email)) || (await weekendPassActive(email)) : false) ||
         cookieIsPro(req);
       const keys = quotaKeys(req, res, day, email);
-      const [d, i, u, allow] = await Promise.all([
+      const [d, i, u, allow, ad] = await Promise.all([
         readNum(store, keys.device),
         readNum(store, keys.ip),
         readNum(store, keys.user),
         readBonusAllowance(email, day),
+        adBonusToday(store, rewardOwner(req, email), day),
       ]);
-      return { ...buildUsage(pro, Math.max(d, u), i, allow), email, source: "db" };
+      return { ...buildUsage(pro, Math.max(d, u), i, allow, ad), email, source: "db" };
     } catch (err: any) {
       console.warn("Quota DB read failed, falling back to cookies:", err?.message || err);
     }
@@ -544,8 +552,9 @@ async function recordScan(req: Request, res: Response, before: UsageDetail): Pro
         keys.user ? store.incr(keys.user, QUOTA_TTL) : Promise.resolve(0),
       ]);
       const newUsed = Math.max(d, u);
-      const allow = before.email ? await consumeBonusScan(before.email, day, newUsed, getFreeScanLimit()) : undefined;
-      return buildUsage(false, newUsed, 0, allow);
+      const ad = await adBonusToday(store, rewardOwner(req, before.email), day);
+      const allow = before.email ? await consumeBonusScan(before.email, day, newUsed, getFreeScanLimit() + ad) : undefined;
+      return buildUsage(false, newUsed, 0, allow, ad);
     } catch (err: any) {
       console.warn("Quota DB write failed, using cookie counter:", err?.message || err);
     }
@@ -642,6 +651,11 @@ export async function applyAppleNotification(n: any): Promise<string> {
 }
 
 export function registerMonetizationRoutes(app: Express) {
+  registerRewardedAdRoutes(app, async (req, res) => {
+    deviceId(req, res); // make sure a device id exists before the ad
+    const detail = await getUsageDetail(req, res);
+    return { ...rewardOwner(req, detail.email), isPro: detail.isPro };
+  });
   // Public (non-secret) config for the UI: affiliate IDs are visible in links anyway.
   app.get(["/api/config", "/api/config/"], async (req, res) => {
     const a = getAffiliateConfig();

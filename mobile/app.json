@@ -94,6 +94,13 @@
             }
           ]
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-4192645455774507~9325525247",
+          "skAdNetworkItems": ["cstr6suwn9.skadnetwork"]
+        }
       ]
     ],
     "experiments": {
