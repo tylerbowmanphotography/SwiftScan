@@ -403,3 +403,12 @@ export async function saveDeadlineReminder(body: {
   if (!r.ok) return { ok: false, saved: false, error: r.data?.error || "Couldn't save the reminder.", code: r.data?.code };
   return { ok: true, saved: r.data?.saved !== false };
 }
+
+/** One-time token for a rewarded ad. Google's server callback, not the app, grants the scans. */
+export async function rewardToken(): Promise<{ ok: true; token: string; adUnitId: string; scans: number } | { ok: false; error: string; used?: boolean }> {
+  const r = await post('/api/ads/reward-token', {});
+  if (r.ok && typeof r.data?.token === 'string' && typeof r.data?.adUnitId === 'string') {
+    return { ok: true, token: r.data.token, adUnitId: r.data.adUnitId, scans: Number(r.data.scans) || 3 };
+  }
+  return { ok: false, error: String(r.data?.error || 'Could not start the ad. Try again.'), used: r.status === 429 };
+}

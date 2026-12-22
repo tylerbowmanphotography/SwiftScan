@@ -1,3 +1,4 @@
+import { RewardedScans } from '../components/RewardedScans';
 import { ManagePro } from '../components/ManagePro';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -68,6 +69,8 @@ export default function ProScreen() {
             : 'Check every price you want, as often as you want.'}
         </Text>
       </View>
+
+      {atLimit && !isPro ? <RewardedScans /> : null}
 
       {!isPro && isPromoActive() ? (
         <Card style={{ gap: 10 }}>

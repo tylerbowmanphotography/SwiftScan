@@ -7,10 +7,18 @@
         { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
         { "key": "Cache-Control", "value": "public, max-age=3600" }
       ]
+    },
+    {
+      "source": "/app-ads.txt",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
     }
   ],
   "rewrites": [
     { "source": "/ads.txt", "destination": "/api" },
+    { "source": "/app-ads.txt", "destination": "/api" },
     { "source": "/p/:slug/og.png", "destination": "/api" },
     { "source": "/p/:slug", "destination": "/api" },
     { "source": "/prices", "destination": "/api" },
