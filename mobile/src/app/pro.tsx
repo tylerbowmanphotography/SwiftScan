@@ -70,7 +70,7 @@ export default function ProScreen() {
         </Text>
       </View>
 
-      {atLimit && !isPro ? <RewardedScans /> : null}
+      {!isPro ? <RewardedScans /> : null}
 
       {!isPro && isPromoActive() ? (
         <Card style={{ gap: 10 }}>

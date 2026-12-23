@@ -41,6 +41,8 @@ export interface AppConfig {
   /** Apple In-App Purchase for Pro (server can switch it off without an app update). */
   iap?: { apple?: { enabled: boolean; productIds: string[] } };
   accounts?: { enabled: boolean };
+  /** Offer "watch a short ad for extra scans" now (free, not used today, allowed in this region). */
+  adReward?: boolean;
   user?: AccountUser | null;
   usage: Usage;
 }
