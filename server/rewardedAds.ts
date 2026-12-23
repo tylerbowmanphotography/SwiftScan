@@ -26,6 +26,20 @@ export interface RewardOwner {
   user?: string;
 }
 
+/**
+ * Google requires a certified consent screen before ads in the EEA, UK and Switzerland. The app has none,
+ * so the offer is simply not made there. AD_REWARDS_DISABLED=1 turns it off everywhere without an app update.
+ */
+const CONSENT_COUNTRIES = new Set(
+  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH".split(" "),
+);
+
+export function adRewardAllowedHere(req: Request): boolean {
+  if (clean(process.env.AD_REWARDS_DISABLED) === "1") return false;
+  const country = clean(String(req.headers["x-vercel-ip-country"] || "")).toUpperCase();
+  return !CONSENT_COUNTRIES.has(country);
+}
+
 const grantKeys = (day: string, o: RewardOwner) =>
   [o.device ? `adr:${day}:d:${o.device}` : "", o.user ? `adr:${day}:u:${o.user}` : ""].filter(Boolean);
 
@@ -125,6 +139,7 @@ export function registerRewardedAdRoutes(app: Express, ownerOf: (req: Request, r
     try {
       const owner = await ownerOf(req, res);
       if (owner.isPro) return res.status(400).json({ success: false, error: "Pro already has unlimited scans." });
+      if (!adRewardAllowedHere(req)) return res.status(403).json({ success: false, error: "Ad rewards aren't available in your region." });
       const token = await issueRewardToken(s, owner);
       if (!token) return res.status(429).json({ success: false, error: "You've used today's ad reward. It resets tomorrow." });
       res.json({ success: true, token, adUnitId: ADMOB_REWARDED_UNIT, scans: AD_REWARD_SCANS });

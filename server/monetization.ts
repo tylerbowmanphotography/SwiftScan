@@ -16,7 +16,7 @@ import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat
 import { countsAsBillableScan } from "./scanCount";
 import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
 import { applyEbayPartner, ebaySearchUrl } from "../src/utils/reseller";
-import { adBonusToday, registerRewardedAdRoutes } from "./rewardedAds";
+import { adBonusToday, adRewardAllowedHere, canEarnAdReward, registerRewardedAdRoutes } from "./rewardedAds";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -465,6 +465,12 @@ function rewardOwner(req: Request, email: string | null): { device?: string; use
   return { ...(dev ? { device: dev } : {}), ...(email ? { user: hashShort(email) } : {}) };
 }
 
+async function adRewardOpen(req: Request, email: string | null): Promise<boolean> {
+  const s = getStore();
+  if (!s) return false;
+  return canEarnAdReward(s, rewardOwner(req, email)).catch(() => false);
+}
+
 const QUOTA_TTL = 60 * 60 * 48;
 type QuotaKeys = { device?: string; ip: string; user?: string };
 
@@ -693,6 +699,8 @@ export function registerMonetizationRoutes(app: Express) {
       },
       iap: { apple: { enabled: isAppleIapOpen(), productIds: appleProProductIds() } },
       accounts: { enabled: accountsEnabled() },
+      // Whether to offer "watch a short ad for extra scans" right now (iPhone app).
+      adReward: !usage.isPro && adRewardAllowedHere(req) && (await adRewardOpen(req, email)),
       user: email ? { email, isPro: usage.isPro, proSource: usage.isPro ? await proSourceFor(email) : null, ...(isAdminEmail(email) ? { isAdmin: true } : {}) } : null,
       usage,
     });

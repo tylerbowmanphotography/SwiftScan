@@ -1097,12 +1097,16 @@ test("watching a rewarded ad adds 3 scans today, once, and only after Google's c
   assert.equal(tok.status, 200, tok.text);
   assert.equal(tok.json.adUnitId, "ca-app-pub-4192645455774507/1484216754");
   assert.equal((await c.get("/api/config")).json.usage.limit, 2, "nothing until the callback");
+  assert.equal((await c.get("/api/config")).json.adReward, true);
+  assert.equal((await c.get("/api/config", { "x-vercel-ip-country": "DE" })).json.adReward, false, "no consent screen, so not offered in the EEA");
+  assert.equal((await c.post("/api/ads/reward-token", {}, { "x-vercel-ip-country": "GB" })).status, 403);
   const { grantReward } = await import("../server/rewardedAds");
   const s = (await import("../server/db")).getStore()!;
   assert.equal(await grantReward(s, tok.json.token, "tx-api-1"), "granted");
   const cfg = (await c.get("/api/config")).json;
   assert.equal(cfg.usage.limit, 5);
   assert.equal(cfg.usage.remaining, 5);
+  assert.equal(cfg.adReward, false, "used for today");
   assert.equal((await c.post("/api/ads/reward-token")).status, 429);
   // unsigned callbacks are refused; the AdMob setup ping (no query) gets 200
   assert.equal((await c.get("/api/ads/reward-callback?custom_data=x&transaction_id=y&signature=zz&key_id=1")).status, 403);

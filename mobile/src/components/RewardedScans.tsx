@@ -30,16 +30,16 @@ type State = 'idle' | 'loading' | 'showing' | 'checking' | 'done' | 'used' | 'er
 export function RewardedScans() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { usage, refreshConfig } = useApp();
+  const { config, usage, refreshConfig } = useApp();
   const [state, setState] = useState<State>('idle');
   const [message, setMessage] = useState('');
   const cleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => cleanup.current?.(), []);
 
   const ads = loadAds();
-  if (!ads || !usage || usage.isPro || usage.remaining !== 0) {
-    if (state !== 'done') return null;
-  }
+  // Once an ad is under way, stay on screen even though the scan count changes underneath.
+  const active = state === 'loading' || state === 'showing' || state === 'checking' || state === 'done';
+  if (!active && (!ads || !config?.adReward || !usage || usage.isPro || usage.remaining !== 0)) return null;
 
   const watch = async () => {
     if (!ads) return;
@@ -49,6 +49,15 @@ export function RewardedScans() {
     if (!tok.ok) {
       setState(tok.used ? 'used' : 'error');
       setMessage(tok.error);
+      return;
+    }
+    cleanup.current?.(); // drop listeners from an earlier try
+    try {
+      await ads.default().setRequestConfiguration({ maxAdContentRating: ads.MaxAdContentRating.G });
+      await ads.default().initialize();
+    } catch {
+      setState('error');
+      setMessage('No ad is available right now. Try again later.');
       return;
     }
     const ad = ads.RewardedAd.createForAdRequest(tok.adUnitId, {
