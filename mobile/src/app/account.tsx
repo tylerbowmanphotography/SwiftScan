@@ -6,6 +6,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Card, PrimaryButton, SecondaryButton } from '../components/ui';
+import { AssistantKeys } from '../components/AssistantKeys';
 import { UsageStats } from '../components/UsageStats';
 import * as api from '../lib/api';
 import { useIap } from '../lib/iap';
@@ -170,6 +171,7 @@ export default function AccountScreen() {
                 {refNote ? <Text style={styles.muted}>{refNote}</Text> : null}
               </View>
             ) : null}
+            {user.isAdmin ? <AssistantKeys /> : null}
             {user.isAdmin ? <UsageStats /> : null}
             <SecondaryButton title="Sign out" onPress={confirmSignOut} textStyle={{ color: colors.rose }} />
             <Pressable onPress={confirmDelete} disabled={busy} style={{ alignSelf: 'center', paddingVertical: 6 }} hitSlop={8} accessibilityRole="button">
