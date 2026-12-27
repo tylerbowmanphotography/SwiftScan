@@ -1,3 +1,4 @@
+import type { FoundPrices } from './findPrices';
 import type { CouponSearch } from '../types';
 import { setAffiliateConfig, AffiliateConfig } from './affiliate';
 
@@ -292,6 +293,22 @@ export async function findCoupons(productName: string, brand?: string, category?
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) throw new Error(data.error || 'Could not search for coupons.');
   return { coupons: data.coupons || [], links: data.links || [], searched: !!data.searched };
+}
+
+/** Prices for a scan that came back without one, or null when the search itself failed. */
+export async function findPrices(productName: string, brand?: string): Promise<FoundPrices | null> {
+  try {
+    const res = await fetch('/api/prices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ productName, brand }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data.success && Array.isArray(data.prices) ? { prices: data.prices } : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface ProductRating {

@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BuyTiming } from '../components/BuyTiming';
 import { DealMeter } from '../components/DealMeter';
+import { PriceSearch } from '../components/PriceSearch';
 import { PriceMatch, SavingsNudge } from '../components/PriceMatch';
 import { FlipCalculator } from '../components/FlipCalculator';
 import { GiftList } from '../components/GiftList';
@@ -18,6 +19,7 @@ import { getAffiliateConfig, getAffiliateUrl, hasAffiliateIds } from '../lib/aff
 import * as api from '../lib/api';
 import { publicPriceUrl } from '../lib/pricePage';
 import { enablePushAlerts } from '../lib/push';
+import { hasItemPrice } from '../lib/findPrices';
 import { starFills } from '../lib/stars';
 import { useApp } from '../lib/store';
 import { storePageForRetailer } from '../lib/stores';
@@ -54,7 +56,8 @@ export default function ResultScreen() {
   const r = item.scanResult;
   const inTrip = trip.some((t) => t.id === tripItemId(r.productName));
   const inYard = yard.some((row) => row.id === yardSaleItemId(r.productName));
-  const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
+  // No price means no deal rating, including on scans saved before the server dropped those.
+  const rs = r.priceRating && hasItemPrice(r) ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   const unitPrice = unitPriceLabel(r.goodPrice ?? r.msrp, r.productName);
   const ident = r.identification;
   const identText =
@@ -184,6 +187,7 @@ export default function ResultScreen() {
             </View>
           )}
         </LinearGradient>
+        <PriceSearch key={`${item.id}:${r.productName}`} id={item.id} r={r} />
         {unitPrice ? <Text style={styles.unitPrice}>{`Unit price: ${unitPrice}`}</Text> : null}
         {r.pricesAreEstimates !== false ? (
           <Text style={styles.disclaimer}>Prices are AI estimates, not live quotes. Check the store before you buy.</Text>

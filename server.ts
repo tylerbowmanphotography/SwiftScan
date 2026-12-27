@@ -27,6 +27,9 @@ import {
 import { buildRatingFormatPrompt, buildRatingPrompt, buildRatingSearchPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
+import { withBackup } from "./server/hedge";
+import { buildPriceFormatPrompt, buildPriceSearchPrompt, cleanFoundPrices, findEbayPrices, findPrices, priceCacheKey, type SearchStage } from "./server/priceFinder";
+import type { FoundPrices } from "./src/utils/findPrices";
 import { readPrice } from "./src/utils/prices";
 import { readReceiptDate } from "./src/utils/receipts";
 import { attachObservedPrices } from "./server/observedPrices";
@@ -112,6 +115,8 @@ function searchGrounding(): boolean {
   return process.env.GEMINI_SEARCH === "1";
 }
 const AI_PER_MODEL_MS = 25_000;
+// A photo scan that is still waiting after this long also asks the fast model.
+const photoBackupMs = () => Number(process.env.AI_BACKUP_MS) || 7_000;
 // Default model thinking level for every AI call (AI_THINKING=off to use each model's default).
 const AI_THINKING = ((v) => (v === "off" ? "" : v || "low"))(String(process.env.AI_THINKING || "").trim().toLowerCase());
 
@@ -127,7 +132,7 @@ async function generateWithFallback(
 // Same, but also returns the raw response (e.g. for Google Search grounding metadata).
 async function generateWithFallbackRaw(
   params: { contents: any; config?: any },
-  opts: { deadline?: number; perModelMs?: number; purpose?: string; models?: string[]; accept?: (text: string, model?: string) => void } = {},
+  opts: { deadline?: number; perModelMs?: number; purpose?: string; models?: string[]; accept?: (text: string, model?: string) => void; signal?: AbortSignal } = {},
 ): Promise<{ text: string; response: any; model: string }> {
   // Fail once, before spending the model loop, when Gemini itself is not configured.
   if (!aiProviderHooks()?.gemini) getGeminiClient();
@@ -136,13 +141,18 @@ async function generateWithFallbackRaw(
   let lastErr: any = null;
   const models = opts.models?.length ? opts.models : modelsForScan(true);
   for (const model of models) {
+    if (opts.signal?.aborted) {
+      lastErr = lastErr || new Error("AI request aborted");
+      break;
+    }
     const left = deadline - Date.now();
     if (left < 3000) {
       lastErr = lastErr || new Error("AI request ran out of time");
       break;
     }
     try {
-      const abortSignal = AbortSignal.timeout(Math.min(perModelMs, left));
+      const timeout = AbortSignal.timeout(Math.min(perModelMs, left));
+      const abortSignal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
       // Less "thinking" by default: these are lookups, not puzzles, and full thinking made each
       // scan take 15-20s. A call can still ask for more with its own thinkingConfig.
       const baseConfig = { ...(params.config || {}), abortSignal };
@@ -229,8 +239,12 @@ async function generateWithFallbackRaw(
       if (err instanceof GeminiNotConfiguredError) throw err;
       lastErr = err;
       const detail = redactSecrets(String(err?.message || err)).slice(0, 300);
-      lastGeminiError = `${model}: ${detail}`;
-      console.warn(`Gemini model ${model} failed:`, detail);
+      if (opts.signal?.aborted) {
+        console.log(`Gemini model ${model} stopped: the other model answered first`);
+      } else {
+        lastGeminiError = `${model}: ${detail}`;
+        console.warn(`Gemini model ${model} failed:`, detail);
+      }
       const errCost = summarizeGeminiCall({ model, purpose: opts.purpose, ok: false, contents: params.contents, outputText: "" });
       console.log(errCost.logLine);
       recordAiCallStat({
@@ -766,7 +780,7 @@ Return ONLY a valid JSON object (no markdown) with this exact structure:
   "msrp": null,
   "goodPrice": null,
   "greatDealPrice": null,
-  "priceRating": "GOOD_DEAL",
+  "priceRating": null,
   "priceAdvice": "Short advice on buying now vs waiting. Say these are estimates.",
   "pros": ["short pro"],
   "cons": ["short con"],
@@ -780,7 +794,7 @@ Return ONLY a valid JSON object (no markdown) with this exact structure:
   "rating": {"stars": 4.6, "count": 1200, "source": "Amazon", "sourceUrl": "https://www.amazon.com/dp/example"}
 }
 
-Rules: prices are USD numbers and are estimates. If you do not know a real price, set that field to null. Never use a placeholder such as 29.99. Only include specs you are confident about. For rating, search the web and include stars (0 to 5), the review count, the site name, and the exact page URL only when you actually read that rating on a page in your search results. The rating must be for this exact product. If you cannot find one, set "rating" to null. Never estimate or invent a star rating, review count, or review quote. If you are not sure about any other value, leave it out rather than inventing it.`;
+Rules: prices are USD numbers and are estimates. If you do not know a real price, set that field to null. "priceRating" is "STEAL", "GOOD_DEAL", "FAIR" or "OVERPRICED", and must be null when you give no price. Never use a placeholder such as 29.99. Only include specs you are confident about. For rating, search the web and include stars (0 to 5), the review count, the site name, and the exact page URL only when you actually read that rating on a page in your search results. The rating must be for this exact product. If you cannot find one, set "rating" to null. Never estimate or invent a star rating, review count, or review quote. If you are not sure about any other value, leave it out rather than inventing it.`;
 }
 
 // Main Product Scan API endpoint
@@ -948,7 +962,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
     };
 
     const runScanGemini = async (config: any, deadline: number, perModelMs?: number) => {
-      const attempt = (image: string | null, mime: string, models: string[], rejectUnreadable: boolean) => {
+      const attempt = (image: string | null, mime: string, models: string[], rejectUnreadable: boolean, signal?: AbortSignal) => {
         scanContents = imageParts(image, mime);
         return generateWithFallbackRaw(
           { contents: scanContents, config },
@@ -957,6 +971,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
             perModelMs,
             models,
             purpose: "scan",
+            signal,
             accept: (text, model) => acceptScan(text, model, rejectUnreadable),
           },
         );
@@ -966,7 +981,14 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
       const mime = photoUpgraded && retryImage ? retryMime : firstMime;
       const models = !photoUpgraded && canRetry ? [modelsForScan(true)[0]] : modelsForScan(true);
       try {
-        return await attempt(image, mime, models, !photoUpgraded && canRetry);
+        const reject = !photoUpgraded && canRetry;
+        if (models[0] === LITE_MODEL) return await attempt(image, mime, models, reject);
+        // The backup must be able to name the item, or we keep waiting for the stronger model.
+        return await withBackup(
+          (signal) => attempt(image, mime, models, reject, signal),
+          (signal) => attempt(image, mime, [LITE_MODEL], true, signal),
+          photoBackupMs(),
+        );
       } catch (err) {
         if (photoUpgraded || !canRetry || !isSoftAiFailure(err)) {
           if (!photoUpgraded && canRetry && !isSoftAiFailure(err)) {
@@ -991,7 +1013,8 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
         geminiAttempts: [
           async () => {
             // JSON response mode and search tools can't be combined, so grounded replies are parsed from text.
-            if (!searchGrounding()) throw new Error("search grounding off");
+            // This app looks prices up in a second step, so the photo itself is answered sooner.
+            if (!searchGrounding() || (hasPhoto && req.body?.priceLookup === true)) throw new Error("search grounding off");
             const out = await runScanGemini({ tools: [{ googleSearch: {} }] }, Math.min(scanDeadline, Date.now() + 30_000));
             ratingGrounded = true;
             ratingResponse = out.response;
@@ -1198,6 +1221,50 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
     console.warn("Rating search failed:", err?.message || err);
     return res.json({ success: true, rating: null });
   }
+});
+
+// Second step for a scan that found no price: stores, then resale sites and similar items.
+app.post(["/api/prices", "/api/prices/"], async (req, res) => {
+  const productName = typeof req.body?.productName === "string" ? req.body.productName.trim().slice(0, 200) : "";
+  const rawBrand = typeof req.body?.brand === "string" ? req.body.brand.trim().slice(0, 80) : "";
+  const brand = /^unknown/i.test(rawBrand) ? "" : rawBrand;
+  if (productName.length < 3) return res.status(400).json({ success: false, error: "Product name required." });
+  if (await blockAuxAi(req, res, "model")) return;
+  const db = getStore();
+  const key = `foundprices:v1:${hashShort(priceCacheKey(productName, brand), 32)}`;
+  if (db) {
+    try {
+      const hit = await db.get<FoundPrices>(key);
+      if (hit && Array.isArray(hit.prices)) return res.json({ success: true, prices: hit.prices, cached: true });
+    } catch {}
+  }
+  const canSearch = (!!resolveGeminiKey().key || !!aiProviderHooks()?.gemini) && searchGrounding();
+  const deadline = Date.now() + 50_000;
+  const search = async (stage: SearchStage) => {
+    if (!canSearch) throw new Error("search grounding off");
+    // Leave the store search half the time, so the wider search always gets a turn.
+    const stageDeadline = stage === "store" ? Math.min(deadline, Date.now() + 24_000) : deadline;
+    const ask = (strong: boolean) =>
+      generateWithFallbackRaw(
+        { contents: buildPriceSearchPrompt(stage, productName, brand), config: { tools: [{ googleSearch: {} }] } },
+        { deadline: stageDeadline - 5_000, perModelMs: 12_000, purpose: `prices-${stage}`, models: modelsForScan(strong).slice(0, 2) },
+      );
+    let { text, response } = await ask(false);
+    if (groundedSources(response).domains.size === 0 && stageDeadline - Date.now() > 14_000) ({ text, response } = await ask(true));
+    const sources = groundedSources(response);
+    if (!sources.domains.size || !String(text).trim()) return [];
+    const formatted = await generateWithFallback(
+      { contents: buildPriceFormatPrompt(stage, productName, String(text), [...sources.domains]), config: { responseMimeType: "application/json" } },
+      { deadline: stageDeadline, perModelMs: 8_000, purpose: "prices-format", models: modelsForScan(false).slice(0, 2) },
+    );
+    return cleanFoundPrices(extractAndParseJSON(formatted), stage, productName, String(text), sources);
+  };
+  const { prices, complete } = await findPrices(search, () => findEbayPrices(productName));
+  console.log(`Prices for "${productName.slice(0, 80)}": ${prices.map((p) => p.kind).join(",") || "none"}`);
+  if (!prices.length && !complete) return res.status(502).json({ success: false, error: "Couldn't search for prices right now. Please try again." });
+  // "Nothing found" is remembered briefly, so a new listing shows up the same day.
+  if (db && complete) await db.set(key, { prices }, { ex: prices.length ? 12 * 3600 : 2 * 3600 }).catch(() => {});
+  return res.json({ success: true, prices });
 });
 
 /** Coupon search for the weekly coupon alerts. Shares the product coupon finder's day-long cache and checks. */

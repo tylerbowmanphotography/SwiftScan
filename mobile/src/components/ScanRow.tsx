@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { hasItemPrice } from '../lib/findPrices';
 import { money, NEUTRAL_RATING, radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
 import type { SavedScanItem } from '../lib/types';
@@ -20,7 +21,7 @@ export function ScanRow({ item, onLongPress }: { item: SavedScanItem; onLongPres
   const { colors, ratingStyle } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const r = item.scanResult;
-  const rs = r.priceRating ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
+  const rs = r.priceRating && hasItemPrice(r) ? (ratingStyle[r.priceRating] ?? NEUTRAL_RATING) : NEUTRAL_RATING;
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/result', params: { id: item.id } })}

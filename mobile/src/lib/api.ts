@@ -4,6 +4,7 @@
  * native networking layer, so sign-in, saved items and quotas work like the web.
  */
 import { setAffiliateConfig, type AffiliateConfig } from './affiliate';
+import type { FoundPrices } from './findPrices';
 import type { ProductScanResult, SavedScanItem } from './types';
 
 export const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'https://www.swiftscan.store').replace(/\/$/, '');
@@ -54,7 +55,7 @@ export type ScanInput = (
   | { textQuery: string }
   | { imageBase64: string; mimeType: string; imageBase64Hi?: string }
   | { imageBase64?: string; textQuery: string; correctionHint: string }
-) & { linkBarcode?: string };
+) & { linkBarcode?: string; /** This screen looks prices up in a second step, so answer the photo sooner. */ priceLookup?: boolean };
 
 export type ScanOutcome =
   | { kind: 'found'; data: ProductScanResult; usage?: Usage }
@@ -100,6 +101,12 @@ export async function loadConfig(): Promise<AppConfig | null> {
   if (r.status !== 200 || !r.data?.usage) return null;
   setAffiliateConfig(r.data.affiliate);
   return r.data as AppConfig;
+}
+
+/** Prices for a scan that came back without one, or null when the search itself failed. */
+export async function findPrices(productName: string, brand?: string): Promise<FoundPrices | null> {
+  const r = await post('/api/prices', { productName, brand }, 65000);
+  return r.ok && Array.isArray(r.data?.prices) ? { prices: r.data.prices } : null;
 }
 
 /** Identify a product and get its price check. Scans can take up to a minute on the server. */

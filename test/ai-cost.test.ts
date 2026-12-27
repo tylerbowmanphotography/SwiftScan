@@ -213,6 +213,53 @@ describe("scan cost routing", { concurrency: 1 }, () => {
     }
   });
 
+  test("price search: no store has it, so resale and similar items are checked, then cached", async () => {
+    process.env.GEMINI_SEARCH = "1";
+    let calls = 0;
+    const cited = (text: string, site: string) => ({ text, candidates: [{ groundingMetadata: { groundingChunks: [{ web: { uri: `https://${site}/x`, title: site } }] } }] });
+    ai.setAiProvidersForTests({
+      gemini: async (_m, params) => {
+        calls++;
+        const p = String(params.contents);
+        if (p.startsWith("Product:")) {
+          return p.includes("$45") ? { text: '{"prices":[{"retailer":"Poshmark","price":45,"site":"poshmark.com"}]}' }
+            : p.includes("$60") ? { text: '{"prices":[{"retailer":"Macys","item":"Other Bag","price":60,"site":"macys.com"}]}' } : { text: '{"prices":[]}' };
+        }
+        if (p.startsWith("What are used")) return cited("Poshmark: $45", "poshmark.com");
+        if (p.startsWith("I can't find")) return cited("Other Bag is $60 at Macys", "macys.com");
+        return cited("I found no price.", "macys.com");
+      },
+    });
+    const r = await post("/api/prices", { productName: "Rhinestone Shoulder Bag", brand: "Michael Kors" });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json.prices.map((p: any) => [p.kind, p.price]), [["resale", 45], ["similar", 60]]);
+    assert.equal(calls, 6);
+    const again = await post("/api/prices", { productName: "Rhinestone Shoulder Bag", brand: "Michael Kors" });
+    assert.equal(again.json.cached, true);
+    assert.equal(calls, 6);
+    ai.setAiProvidersForTests({ gemini: async () => { throw new Error("down"); } });
+    assert.equal((await post("/api/prices", { productName: "Another Thing" })).status, 502);
+    assert.equal((await post("/api/prices", {})).status, 400);
+  });
+
+  test("a slow photo model is overtaken by the fast one", async () => {
+    process.env.AI_BACKUP_MS = "20";
+    try {
+      ai.setAiProvidersForTests({
+        gemini: (model, _p, signal) => model === STRONG_MODEL
+          ? new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("aborted"))))
+          : Promise.resolve({ text: PRODUCT_JSON, response: {} }),
+      });
+      const started = Date.now();
+      const r = await post("/api/scan", { imageBase64: solidJpeg(1000, 800), priceLookup: true });
+      assert.equal(r.status, 200, r.text);
+      assert.equal(r.json.data.productName, "Sony WH-1000XM5");
+      assert.ok(Date.now() - started < 5000);
+    } finally {
+      delete process.env.AI_BACKUP_MS;
+    }
+  });
+
   test("lite result with no price escalates to the strong model and then stops", async () => {
     const models: string[] = [];
     ai.setAiProvidersForTests({

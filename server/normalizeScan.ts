@@ -84,7 +84,9 @@ export function normalizeProductScanResult(
   const category = String(groundTruth?.category || raw.category || "General Retail").trim();
 
   const tiers = orderPriceTiers(readPrice(raw.msrp), readPrice(raw.goodPrice), readPrice(raw.greatDealPrice));
-  const priceRating = RATINGS.includes(raw.priceRating) ? raw.priceRating : undefined;
+  // A rating with no price behind it means nothing, so it is dropped.
+  const hasPrice = tiers.msrp != null || tiers.goodPrice != null || tiers.greatDealPrice != null;
+  const priceRating = hasPrice && RATINGS.includes(raw.priceRating) ? raw.priceRating : undefined;
 
   const pros = Array.isArray(raw.pros) ? raw.pros.map((p: any) => String(p)).filter(Boolean) : [];
   const cons = Array.isArray(raw.cons) ? raw.cons.map((c: any) => String(c)).filter(Boolean) : [];

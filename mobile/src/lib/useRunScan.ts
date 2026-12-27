@@ -40,7 +40,8 @@ export function useRunScan() {
           Alert.alert('Saved offline', 'This scan is queued on this phone. It sends when you are back online, or tap Sync now.');
           return { kind: 'error' as const, message: 'Saved offline', network: true };
         }
-        const out = await api.scan(input);
+        // Yard sale and compare don't open the result screen, which is where prices get looked up.
+        const out = await api.scan('imageBase64' in input && !opts.yardSale && !opts.compareWith ? { ...input, priceLookup: true } : input);
         if (out.kind === 'error' && out.network && saveOffline()) {
           Alert.alert('Saved offline', 'The connection dropped, so this scan is queued on this phone. It sends when you are back online, or tap Sync now.');
           return out;
