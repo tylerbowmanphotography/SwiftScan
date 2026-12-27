@@ -5,13 +5,19 @@
  */
 import type { Express } from "express";
 import { getStore } from "./db";
+import { aliasesOf } from "./linked";
 import { endSession, readSessionEmail } from "./auth";
 import { endProForDeletedAccount } from "./monetization";
 import { removeReferralCode } from "./referral";
 import { deleteAssistantData } from "./assistant";
 import { deleteDeadlineReminders } from "./deadlines";
 
-export async function deleteAccountData(email: string): Promise<void> {
+export async function deleteAccountData(account: string): Promise<void> {
+  // Linked addresses are the same person: their older records go too.
+  for (const email of [...aliasesOf(account), account]) await deleteOne(email);
+}
+
+async function deleteOne(email: string): Promise<void> {
   const s = getStore();
   if (!s) throw new Error("No database configured");
   await endProForDeletedAccount(email);
