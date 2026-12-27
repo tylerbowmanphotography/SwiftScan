@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton } from '../components/ui';
 import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
-import { normalizeScannedCode } from '../lib/barcode';
+import { classifyScan } from '../lib/barcode';
 import { donateToSiri } from '../lib/siri';
 import { type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
@@ -47,6 +47,8 @@ export default function ScanScreen() {
   // Barcode that isn't listed anywhere: shown as a banner, and ignored by the live scanner so it
   // doesn't look the same code up again and again while it's still in view.
   const [missed, setMissed] = useState<string | null>(null);
+  // A tag code the shop made for itself is in view. Scanning goes on, in case the product barcode is there too.
+  const [storeTag, setStoreTag] = useState(false);
   const { run, busy } = useRunScan();
 
   const unlockSoon = () =>
@@ -57,10 +59,16 @@ export default function ScanScreen() {
     }, 1500);
 
   const onBarcode = async (res: BarcodeScanningResult) => {
-    const code = normalizeScannedCode(res.data);
-    if (locked.current || !code) return;
+    const read = classifyScan(res.data, res.type);
+    if (locked.current || !read) return;
+    if (read.kind === 'store') {
+      if (!missed) setStoreTag(true);
+      return;
+    }
+    const code = read.code;
     if (code === missed || code === pendingBarcode.current) return;
     locked.current = true;
+    setStoreTag(false);
     let active = true;
     setLookupPreview(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -86,6 +94,7 @@ export default function ScanScreen() {
 
   const scanPhoto = async (uri: string, width?: number) => {
     locked.current = true;
+    setStoreTag(false);
     setLookupPreview(null);
     setPreview(uri);
     setStatus('Identifying your item…');
@@ -170,7 +179,7 @@ export default function ScanScreen() {
           <View style={[styles.corner, { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 18 }]} />
           <View style={[styles.corner, { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 18 }]} />
         </View>
-        <Text style={styles.hint}>{busy || missed ? '' : yardMode ? 'Yard sale: each item is one price check' : closeUp ? 'Close-up: hold the phone a few inches away' : 'Aim at a barcode, or tap the shutter to snap the item'}</Text>
+        <Text style={styles.hint}>{busy || missed || storeTag ? '' : yardMode ? 'Yard sale: each item is one price check' : closeUp ? 'Close-up: hold the phone a few inches away' : 'Aim at a barcode, or tap the shutter to snap the item'}</Text>
       </View>
 
       {/* Top controls */}
@@ -205,6 +214,23 @@ export default function ScanScreen() {
               hitSlop={8}
             >
               <Text style={styles.missDismiss}>Scan another</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {storeTag && !missed && !busy ? (
+        <View style={[styles.missCard, { top: insets.top + 64 }]}>
+          <View style={styles.missHead}>
+            <Ionicons name="pricetag-outline" size={20} color={colors.amber} />
+            <Text style={styles.missTitle}>That&apos;s the store&apos;s own barcode</Text>
+          </View>
+          <Text style={styles.missBody}>
+            Only this store can look it up. Tap the shutter to snap the item or its brand tag, or aim at another barcode if there is one.
+          </Text>
+          <View style={styles.missActions}>
+            <Pressable onPress={() => router.replace({ pathname: '/search', params: { q: '', ...(yardMode ? { yard: '1' } : {}) } })} hitSlop={8}>
+              <Text style={styles.missLink}>Search by name</Text>
             </Pressable>
           </View>
         </View>
