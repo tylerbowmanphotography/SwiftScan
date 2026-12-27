@@ -10,6 +10,7 @@ import {
   escapeHtml, isEmailConfigured, sendEmail,
 } from "./util";
 import { BRAND_BUTTON } from "./brand";
+import { accountFor } from "./linked";
 
 const SESSION_COOKIE = "ss_sess";
 const SESSION_DAYS = 30;
@@ -38,7 +39,7 @@ export function readSessionEmail(req: Request): string | null {
   if (!payload || !sig || !safeEqual(sig, hmac("sess." + payload, 40))) return null;
   try {
     const { e, x } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    return typeof e === "string" && typeof x === "number" && x > Date.now() ? e : null;
+    return typeof e === "string" && typeof x === "number" && x > Date.now() ? accountFor(e) : null;
   } catch {
     return null;
   }
@@ -166,16 +167,18 @@ export function registerAuthRoutes(app: Express) {
         return res.status(401).json({ success: false, error: "That code isn't right. Check the email and try again." });
       }
       await s.del(key);
-      const prior = await getUser(email);
-      await upsertUser(email);
+      // The code proved this address; the session is for the account it belongs to.
+      const account = accountFor(email);
+      const prior = await getUser(account);
+      await upsertUser(account);
       let referral: string | undefined;
       if (!prior) {
         const { attachReferral, normalizeReferralCode, readReferralCookie } = await import("./referral");
         const refCode = normalizeReferralCode(req.body?.ref) || readReferralCookie(req);
-        if (refCode) referral = await attachReferral(email, refCode);
+        if (refCode) referral = await attachReferral(account, refCode);
       }
-      startSession(req, res, email);
-      return res.json({ success: true, user: { email }, ...(referral ? { referral } : {}) });
+      startSession(req, res, account);
+      return res.json({ success: true, user: { email: account }, ...(referral ? { referral } : {}) });
     } catch (err: any) {
       console.warn("Auth verify error:", err?.message || err);
       return res.status(500).json({ success: false, error: "Something went wrong. Please try again." });

@@ -8,6 +8,7 @@ import crypto from "crypto";
 import type { Express, Request, Response } from "express";
 import { getStore, type Store } from "./db";
 import { actAs, readSessionEmail } from "./auth";
+import { absorbLinked } from "./linked";
 import { isAdminEmail } from "./stats";
 import { appOrigin, clientIp, hashShort } from "./util";
 import { checkSale, saleInputFromScan } from "../src/utils/saleCheck";
@@ -16,7 +17,7 @@ import { mergeFoundPrices, needsPriceSearch, type FoundPrices } from "../src/uti
 const MAX_KEYS = 3;
 const CHECKS_PER_DAY = 200;
 const READS_PER_HOUR = 300;
-const EXTRA_MAX = 50;
+const EXTRA_MAX = 200;
 
 interface KeyRecord { id: string; hash: string; name: string; hint: string; createdAt: number }
 interface KeyOwner { email: string; id: string }
@@ -198,6 +199,7 @@ export function registerAssistantRoutes(app: Express, lookUpPrices: (name: strin
 
   const allItems = async (email: string) => {
     const s = getStore()!;
+    await absorbLinked(email);
     return withExtraItems(s, email, (await s.get<any[]>(`items:${email}`)) || []);
   };
   app.get(["/api/v1/scans", "/api/v1/scans/"], run(async (req, res) => {

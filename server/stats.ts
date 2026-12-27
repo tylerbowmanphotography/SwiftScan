@@ -8,6 +8,7 @@
  */
 import type { Request } from "express";
 import { getStore } from "./db";
+import { accountFor } from "./linked";
 import { clean, hashShort, readCookie, today } from "./util";
 
 export type Platform = "ios" | "web";
@@ -191,5 +192,5 @@ export async function readStats(days: number): Promise<DayStats[]> {
 export function isAdminEmail(email: string | null): boolean {
   if (!email) return false;
   const list = clean(process.env.ADMIN_EMAILS).toLowerCase().split(/[,\s]+/).filter(Boolean);
-  return list.includes(email.toLowerCase());
+  return list.some((e) => accountFor(e) === accountFor(email.toLowerCase()));
 }
