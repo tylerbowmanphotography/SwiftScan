@@ -342,3 +342,25 @@ export async function fetchDeals(store: string): Promise<CouponSearch> {
   if (!res.ok || !data.success) throw new Error(data.error || 'Could not load deals.');
   return { coupons: data.coupons || [], links: data.links || [], searched: !!data.searched };
 }
+
+export interface AssistantKey {
+  id: string;
+  name: string;
+  hint: string;
+  createdAt: number;
+}
+
+export async function fetchAssistantKeys(): Promise<AssistantKey[] | null> {
+  const r = await postJson('/api/keys', 'GET');
+  return r.ok && Array.isArray(r.data?.keys) ? r.data.keys : null;
+}
+
+/** The key itself comes back once, here. The server keeps only a hash. */
+export async function createAssistantKey(name: string): Promise<{ key?: string; error?: string }> {
+  const r = await postJson('/api/keys', 'POST', { name });
+  return r.ok ? { key: r.data?.key } : { error: r.data?.error };
+}
+
+export async function revokeAssistantKey(id: string): Promise<boolean> {
+  return (await postJson('/api/keys/revoke', 'POST', { id })).ok;
+}

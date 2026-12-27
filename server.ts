@@ -27,6 +27,7 @@ import {
 import { buildRatingFormatPrompt, buildRatingPrompt, buildRatingSearchPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
+import { registerAssistantRoutes } from "./server/assistant";
 import { withBackup } from "./server/hedge";
 import { buildPriceFormatPrompt, buildPriceSearchPrompt, cleanFoundPrices, findEbayPrices, findPrices, priceCacheKey, type SearchStage } from "./server/priceFinder";
 import type { FoundPrices } from "./src/utils/findPrices";
@@ -99,6 +100,8 @@ app.use(express.json({
     if (typeof req.originalUrl === "string" && req.originalUrl.startsWith("/api/stripe-webhook")) req.rawBody = buf;
   },
 }));
+// A photo sent as the request body itself (assistant connection only).
+app.use("/api/v1/check", express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // Default order is the photo order (strong model first). Text and known barcodes pass
@@ -310,6 +313,7 @@ function getGeminiClient() {
 registerAuthRoutes(app);
 registerReferralRoutes(app);
 registerAccountRoutes(app);
+registerAssistantRoutes(app, (name, brand, deadline) => lookUpPrices(name, brand, deadline));
 registerMonetizationRoutes(app);
 
 // Health check endpoint
@@ -1224,23 +1228,18 @@ app.post(["/api/rating", "/api/rating/"], async (req, res) => {
   }
 });
 
-// Second step for a scan that found no price: stores, then resale sites and similar items.
-app.post(["/api/prices", "/api/prices/"], async (req, res) => {
-  const productName = typeof req.body?.productName === "string" ? req.body.productName.trim().slice(0, 200) : "";
-  const rawBrand = typeof req.body?.brand === "string" ? req.body.brand.trim().slice(0, 80) : "";
+/** Prices for a product: stores, then resale sites and similar items. Shared by the apps and the assistant connection. */
+async function lookUpPrices(productName: string, rawBrand: string, deadline: number): Promise<FoundPrices & { complete: boolean; cached?: boolean }> {
   const brand = /^unknown/i.test(rawBrand) ? "" : rawBrand;
-  if (productName.length < 3) return res.status(400).json({ success: false, error: "Product name required." });
-  if (await blockAuxAi(req, res, "model")) return;
   const db = getStore();
   const key = `foundprices:v1:${hashShort(priceCacheKey(productName, brand), 32)}`;
   if (db) {
     try {
       const hit = await db.get<FoundPrices>(key);
-      if (hit && Array.isArray(hit.prices)) return res.json({ success: true, prices: hit.prices, cached: true });
+      if (hit && Array.isArray(hit.prices)) return { prices: hit.prices, complete: true, cached: true };
     } catch {}
   }
   const canSearch = (!!resolveGeminiKey().key || !!aiProviderHooks()?.gemini) && searchGrounding();
-  const deadline = Date.now() + 50_000;
   const search = async (stage: SearchStage) => {
     if (!canSearch) throw new Error("search grounding off");
     // Leave the store search half the time, so the wider search always gets a turn.
@@ -1262,10 +1261,20 @@ app.post(["/api/prices", "/api/prices/"], async (req, res) => {
   };
   const { prices, complete } = await findPrices(search, () => findEbayPrices(productName));
   console.log(`Prices for "${productName.slice(0, 80)}": ${prices.map((p) => p.kind).join(",") || "none"}`);
-  if (!prices.length && !complete) return res.status(502).json({ success: false, error: "Couldn't search for prices right now. Please try again." });
   // "Nothing found" is remembered briefly, so a new listing shows up the same day.
   if (db && complete) await db.set(key, { prices }, { ex: prices.length ? 12 * 3600 : 2 * 3600 }).catch(() => {});
-  return res.json({ success: true, prices });
+  return { prices, complete };
+}
+
+// Second step for a scan that found no price, or whose prices are only the AI's guess.
+app.post(["/api/prices", "/api/prices/"], async (req, res) => {
+  const productName = typeof req.body?.productName === "string" ? req.body.productName.trim().slice(0, 200) : "";
+  const brand = typeof req.body?.brand === "string" ? req.body.brand.trim().slice(0, 80) : "";
+  if (productName.length < 3) return res.status(400).json({ success: false, error: "Product name required." });
+  if (await blockAuxAi(req, res, "model")) return;
+  const { prices, complete, cached } = await lookUpPrices(productName, brand, Date.now() + 50_000);
+  if (!prices.length && !complete) return res.status(502).json({ success: false, error: "Couldn't search for prices right now. Please try again." });
+  return res.json({ success: true, prices, ...(cached ? { cached } : {}) });
 });
 
 /** Coupon search for the weekly coupon alerts. Shares the product coupon finder's day-long cache and checks. */

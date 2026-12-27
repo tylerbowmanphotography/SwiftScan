@@ -421,3 +421,25 @@ export async function rewardToken(): Promise<{ ok: true; token: string; adUnitId
   }
   return { ok: false, error: String(r.data?.error || 'Could not start the ad. Try again.'), used: r.status === 429 };
 }
+
+export interface AssistantKey {
+  id: string;
+  name: string;
+  hint: string;
+  createdAt: number;
+}
+
+export async function fetchAssistantKeys(): Promise<AssistantKey[] | null> {
+  const r = await request('/api/keys');
+  return r.ok && Array.isArray(r.data?.keys) ? r.data.keys : null;
+}
+
+/** The key itself comes back once, here. The server keeps only a hash. */
+export async function createAssistantKey(name: string): Promise<{ key?: string; error?: string }> {
+  const r = await post('/api/keys', { name });
+  return r.ok ? { key: r.data?.key } : { error: r.data?.error };
+}
+
+export async function revokeAssistantKey(id: string): Promise<boolean> {
+  return (await post('/api/keys/revoke', { id })).ok;
+}

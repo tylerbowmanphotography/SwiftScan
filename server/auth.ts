@@ -25,7 +25,13 @@ export function createSessionToken(email: string, now = Date.now()): string {
   return `${payload}.${hmac("sess." + payload, 40)}`;
 }
 
+/** Requests our own code has already authenticated another way (an assistant key). Never set from input. */
+const actingAs = new WeakMap<Request, string>();
+export const actAs = (req: Request, email: string) => void actingAs.set(req, email);
+
 export function readSessionEmail(req: Request): string | null {
+  const acting = actingAs.get(req);
+  if (acting) return acting;
   const raw = readCookie(req, SESSION_COOKIE);
   if (!raw) return null;
   const [payload, sig] = raw.split(".");

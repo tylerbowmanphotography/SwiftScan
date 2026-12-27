@@ -6,6 +6,7 @@
  * is at or below their target. Prices are AI/search estimates, not live store prices, and the
  * email says so.
  */
+import { clearSeenExtras, withExtraItems } from "./assistant";
 import type { Express, Request, Response } from "express";
 import { getStore } from "./db";
 import { accountsEnabled, amazonLookupUrl, decorateRetailUrl, ebayLookupUrl, getAffiliateConfig, isUnlimitedEmail, proRecordActive, type ProRecord } from "./monetization";
@@ -512,7 +513,8 @@ export function registerAlertRoutes(app: Express, estimate: PriceEstimator, find
     const email = requireUser(req, res);
     if (!email) return;
     try {
-      const items = (await getStore()!.get<any[]>(`items:${email}`)) || [];
+      const s = getStore()!;
+      const items = await withExtraItems(s, email, (await s.get<any[]>(`items:${email}`)) || []);
       res.json({ success: true, items });
     } catch (err: any) {
       console.warn("Items read error:", err?.message || err);
@@ -527,6 +529,7 @@ export function registerAlertRoutes(app: Express, estimate: PriceEstimator, find
     if (!items) return res.status(400).json({ success: false, error: "Invalid items." });
     try {
       await getStore()!.set(`items:${email}`, items);
+      await clearSeenExtras(getStore()!, email, items);
       res.json({ success: true, count: items.length });
     } catch (err: any) {
       console.warn("Items write error:", err?.message || err);
