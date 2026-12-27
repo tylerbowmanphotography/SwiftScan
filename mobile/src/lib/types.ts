@@ -60,6 +60,10 @@ export interface ProductScanResult {
   goodPrice?: number;
   greatDealPrice?: number;
   priceRating?: PriceRating;
+  /** Result of the follow-up price search. Absent when it hasn't run. */
+  priceSearch?: 'found' | 'similar' | 'none';
+  /** Photo scan whose prices are only the AI's guess until the search runs. */
+  pricesPending?: boolean;
   priceAdvice: string;
   /** Only present when backed by a real source; the app has none yet, so normally omitted. */
   rating?: number;

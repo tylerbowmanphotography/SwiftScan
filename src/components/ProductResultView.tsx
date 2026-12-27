@@ -1,6 +1,6 @@
 import { getAffiliateUrl, getAffiliateConfig, hasAffiliateIds, isAmazonLink } from '../utils/affiliate';
 import { publicPriceUrl } from '../utils/pricePage';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Star,
   CheckCircle2,
@@ -41,7 +41,8 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import { ProductScanResult, ProductQAMessage, CouponSearch, SavedScanItem } from '../types';
-import { findCoupons, findRating, type ProductRating } from '../utils/api';
+import { hasItemPrice, needsPriceSearch, type FoundPrices } from '../utils/findPrices';
+import { findCoupons, findPrices, findRating, type ProductRating } from '../utils/api';
 import { starFills } from '../utils/stars';
 import { unitPriceLabel } from '../utils/unitPrice';
 import { formatUsd } from '../utils/money';
@@ -107,6 +108,8 @@ interface ProductResultViewProps {
   onAddToYardSale?: () => void;
   inYardSale?: boolean;
   onLogBought?: () => void;
+  /** Prices found after the scan came back without one. */
+  onPricesFound?: (found: FoundPrices) => void;
   /** For the Pro nudge on the savings card. */
   isPro?: boolean;
   onUpgrade?: () => void;
@@ -131,6 +134,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
   onLogBought,
   isPro = false,
   onUpgrade,
+  onPricesFound,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -164,6 +168,28 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     setRatingAsked(true);
     findRating(result.productName, result.brand).then((r) => setLazyRating(r));
   };
+
+  // No price on the scan: look in stores, resale sites and similar items.
+  const [priceSearch, setPriceSearch] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const productRef = useRef('');
+  const lookForPrices = () => {
+    const name = result.productName;
+    productRef.current = name;
+    setPriceSearch('busy');
+    findPrices(name, result.brand).then((found) => {
+      if (productRef.current !== name) return;
+      if (found) onPricesFound?.(found);
+      setPriceSearch(found ? 'idle' : 'failed');
+    });
+  };
+  const wantsPrices = !!onPricesFound && needsPriceSearch(result);
+  useEffect(() => {
+    if (wantsPrices) lookForPrices();
+    else {
+      productRef.current = '';
+      setPriceSearch('idle');
+    }
+  }, [result.productName, wantsPrices]);
 
   // Coupons State (searched on demand when the Coupons tab is opened)
   const [couponSearch, setCouponSearch] = useState<CouponSearch | null>(null);
@@ -273,7 +299,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
     }
   };
 
-  const badgeStyle = result.priceRating ? getPriceBadgeStyle(result.priceRating) : null;
+  const badgeStyle = result.priceRating && hasItemPrice(result) ? getPriceBadgeStyle(result.priceRating) : null;
   const tiers = orderPriceTiers(readPrice(result.msrp), readPrice(result.goodPrice), readPrice(result.greatDealPrice));
   const unitPrice = unitPriceLabel(tiers.goodPrice ?? tiers.msrp, result.productName);
   const priceCards = [
@@ -601,7 +627,24 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
 
         {priceCards.length === 0 ? (
           <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-center text-sm font-bold text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
-            Price unavailable
+            {priceSearch === 'busy' ? (
+              <span className="inline-flex items-center gap-2" role="status">
+                <Loader2 size={16} className="animate-spin" /> Checking stores, resale sites and similar items…
+              </span>
+            ) : (
+              <>
+                {priceSearch === 'failed'
+                  ? "We couldn't search for prices just now."
+                  : result.priceSearch === 'none'
+                    ? 'No price found in stores, resale sites or similar items.'
+                    : 'No price for this exact item'}
+                {onPricesFound && (priceSearch === 'failed' || result.priceSearch === 'none') && (
+                  <button type="button" onClick={lookForPrices} className="mt-2 block w-full text-pink-600 underline dark:text-pink-400">
+                    Look again
+                  </button>
+                )}
+              </>
+            )}
           </p>
         ) : (
           <div className={`grid gap-3 ${priceCards.length === 1 ? 'grid-cols-1' : priceCards.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
@@ -616,6 +659,23 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
               </div>
             ))}
           </div>
+        )}
+
+        {priceCards.length > 0 && (priceSearch !== 'idle' || result.priceSearch === 'none') && (
+          <p className="text-center text-xs font-semibold text-slate-500 dark:text-slate-400" role="status">
+            {priceSearch === 'busy' ? (
+              <span className="inline-flex items-center gap-2">
+                <Loader2 size={14} className="animate-spin" /> These are AI estimates. Looking for real prices…
+              </span>
+            ) : (
+              <>
+                {priceSearch === 'failed' ? "We couldn't search for real prices just now." : 'No real price found online, so these are AI estimates.'}{' '}
+                <button type="button" onClick={lookForPrices} className="text-pink-600 underline dark:text-pink-400">
+                  Look again
+                </button>
+              </>
+            )}
+          </p>
         )}
 
         {unitPrice && (
