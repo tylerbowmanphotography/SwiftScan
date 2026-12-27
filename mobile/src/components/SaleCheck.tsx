@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as api from '../lib/api';
 import { prepareForScan } from '../lib/image';
-import { checkSale, type SaleVerdict } from '../lib/saleCheck';
+import { checkSale, saleInputFromScan, type SaleVerdict } from '../lib/saleCheck';
 import { parseEntries, recordEntry, summarize, type SaleEntry } from '../lib/savings';
 import { radius, type ColorPalette } from '../lib/theme';
 import { useTheme } from '../lib/themeContext';
@@ -28,10 +28,11 @@ function toneMap(colors: ColorPalette): Record<SaleVerdict, { color: string; tin
     FAIR: { color: colors.amber, tint: 'rgba(245,158,11,0.12)' },
     HIGH: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
     INFLATED: { color: colors.rose, tint: 'rgba(244,63,94,0.12)' },
+    UNKNOWN: { color: colors.textMuted, tint: 'rgba(148,163,184,0.12)' },
   };
 }
 
-/** "Is this sale real?": type the tag price (and the crossed-out price) to compare with SwiftScan's estimate. */
+/** "Is it a good deal?": type the price you see (and the crossed-out price) to compare with SwiftScan's estimate. */
 export function SaleCheck({
   r,
   initialTag = '',
@@ -55,11 +56,7 @@ export function SaleCheck({
       checkSale({
         tagPrice: toNumber(tag),
         wasPrice: toNumber(was),
-        msrp: r.msrp,
-        goodPrice: r.goodPrice,
-        greatDealPrice: r.greatDealPrice,
-        averagePrice: r.historicalPriceRange?.averagePrice || 0,
-        highestPrice: r.historicalPriceRange?.highestPrice || 0,
+        ...saleInputFromScan(r),
       }),
     [tag, was, r],
   );
@@ -75,7 +72,7 @@ export function SaleCheck({
   const tagValue = toNumber(tag);
   // Remember the tag price once the shopper stops typing.
   useEffect(() => {
-    if (!outcome || !(tagValue > 0)) return;
+    if (!outcome || outcome.verdict === 'UNKNOWN' || !(tagValue > 0)) return;
     const id = setTimeout(() => {
       setEntries((prev) => {
         const next = recordEntry(prev, { name: r.productName, tag: tagValue, typical, t: Date.now() });
@@ -117,8 +114,8 @@ export function SaleCheck({
 
   return (
     <Card style={{ gap: 10 }}>
-      <SectionTitle>Is this sale real?</SectionTitle>
-      <Text style={styles.hint}>{"Type the price on the tag or snap a photo to compare with SwiftScan's estimate."}</Text>
+      <SectionTitle>Is it a good deal?</SectionTitle>
+      <Text style={styles.hint}>{"Type the price you see, or snap the tag, and we'll tell you."}</Text>
       <SecondaryButton
         title={readingTag ? 'Reading tag…' : 'Scan the tag'}
         onPress={scanTag}
@@ -128,7 +125,7 @@ export function SaleCheck({
       {tagNotice ? <Text style={styles.tagNotice}>{tagNotice}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1, gap: 4 }}>
-          <Text style={styles.label}>Price on the tag</Text>
+          <Text style={styles.label}>Your price</Text>
           <TextInput value={tag} onChangeText={setTag} keyboardType="decimal-pad" placeholder="$0.00" placeholderTextColor={colors.textFaint} style={styles.input} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
@@ -139,7 +136,7 @@ export function SaleCheck({
       {outcome && tone ? (
         <View style={[styles.result, { backgroundColor: tone.tint, borderColor: tone.color }]} accessibilityRole="summary">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name={good ? 'checkmark-circle' : 'warning'} size={18} color={tone.color} />
+            <Ionicons name={good ? 'checkmark-circle' : outcome.verdict === 'UNKNOWN' ? 'help-circle' : 'warning'} size={18} color={tone.color} />
             <Text style={[styles.headline, { color: tone.color }]}>{outcome.headline}</Text>
           </View>
           <Text style={styles.detail}>{outcome.detail}</Text>

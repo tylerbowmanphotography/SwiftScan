@@ -215,7 +215,7 @@ export default function Home() {
             style={({ pressed }) => [styles.secondaryBtn, { flex: 0 }, pressed && { backgroundColor: colors.ink700 }]}
           >
             <Ionicons name="pricetag-outline" size={18} color={colors.pink600} />
-            <Text style={styles.secondaryText}>Is this sale real?</Text>
+            <Text style={styles.secondaryText}>Is it a good deal?</Text>
           </Pressable>
         </View>
 

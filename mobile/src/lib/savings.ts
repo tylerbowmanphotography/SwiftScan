@@ -1,5 +1,5 @@
 /**
- * Tally for "Is this sale real?": remembers the tag prices people typed and adds up how far below
+ * Tally for "Is it a good deal?": remembers the tag prices people typed and adds up how far below
  * SwiftScan's typical price they were. It is a tally of prices spotted, not money actually saved.
  * (A copy lives in mobile/src/lib/savings.ts; keep the two identical.)
  */
