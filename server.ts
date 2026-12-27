@@ -839,7 +839,7 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
         found: false,
         code: "BARCODE_MISREAD",
         barcode: rawBarcode,
-        error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode.",
+        error: "That number (" + rawBarcode + ") isn\'t a product barcode. It may be the store\'s own tag code, which only that store can look up. Take a photo of the item or its brand tag, search by name, or check the number under the barcode if you typed it.",
       });
     }
     normalizedCode = norm.code;
@@ -1367,7 +1367,7 @@ app.post(["/api/lookup", "/api/lookup/"], async (req, res) => {
       found: false,
       code: "BARCODE_MISREAD",
       barcode: rawBarcode,
-      error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode.",
+      error: "That number (" + rawBarcode + ") isn\'t a product barcode. It may be the store\'s own tag code, which only that store can look up. Take a photo of the item or its brand tag, search by name, or check the number under the barcode if you typed it.",
     });
   }
   const outcome = await lookupBarcode(norm.variants);
@@ -1621,7 +1621,7 @@ app.post(["/api/admin/compare-ai", "/api/admin/compare-ai/"], async (req, res) =
         found: false,
         code: "BARCODE_MISREAD",
         barcode: rawBarcode,
-        error: "Barcode misread, try again. The digits we read (" + rawBarcode + ") don't pass the barcode check-digit test, so the scanner probably read it wrong. Hold the camera steady and re-scan, or type the number from under the barcode.",
+        error: "That number (" + rawBarcode + ") isn\'t a product barcode. It may be the store\'s own tag code, which only that store can look up. Take a photo of the item or its brand tag, search by name, or check the number under the barcode if you typed it.",
       });
     }
     normalizedCode = norm.code;

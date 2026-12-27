@@ -95,7 +95,7 @@ export function useRunScan() {
           }
         } else {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-          Alert.alert(out.code === 'BARCODE_MISREAD' ? 'Barcode misread' : 'Scan failed', out.message);
+          Alert.alert(out.code === 'BARCODE_MISREAD' ? 'Not a product barcode' : 'Scan failed', out.message);
         }
         return out;
       } finally {
