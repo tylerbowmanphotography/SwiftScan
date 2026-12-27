@@ -19,7 +19,8 @@
   "submit": {
     "production": {
       "ios": {
-        "appName": "SwiftScan: Price Checker"
+        "appName": "SwiftScan: Price Checker",
+        "ascAppId": "6823987573"
       }
     }
   }

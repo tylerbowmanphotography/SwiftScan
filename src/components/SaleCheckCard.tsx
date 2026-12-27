@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, Bell, Share2, TriangleAlert } from 'lucide-react';
+import { BadgeCheck, Bell, CircleHelp, Share2, TriangleAlert } from 'lucide-react';
 import { ProductScanResult } from '../types';
-import { checkSale, SaleVerdict } from '../utils/saleCheck';
+import { checkSale, saleInputFromScan, SaleVerdict } from '../utils/saleCheck';
 import { parseEntries, recordEntry, summarize, SaleEntry } from '../utils/savings';
 
 const STORE_KEY = 'ss_sale_checks';
@@ -25,9 +25,10 @@ const TONE: Record<SaleVerdict, string> = {
   FAIR: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-200',
   HIGH: 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-200',
   INFLATED: 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-200',
+  UNKNOWN: 'border-slate-200 bg-slate-50 text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-200',
 };
 
-/** "Is this sale real?": type the price on the tag (and the crossed-out price) to compare with SwiftScan's estimate. */
+/** "Is it a good deal?": type the price you see (and the crossed-out price) to compare with SwiftScan's estimate. */
 export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: { result: ProductScanResult; onWatchPrice?: () => void; prefill?: { tag: string; was: string } | null; onPrefillUsed?: () => void }) {
   const [shared, setShared] = useState(false);
   const [tag, setTag] = useState(prefill?.tag || '');
@@ -41,11 +42,7 @@ export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: 
       checkSale({
         tagPrice: toNumber(tag),
         wasPrice: toNumber(was),
-        msrp: result.msrp || 0,
-        goodPrice: result.goodPrice || 0,
-        greatDealPrice: result.greatDealPrice || 0,
-        averagePrice: result.historicalPriceRange?.averagePrice || 0,
-        highestPrice: result.historicalPriceRange?.highestPrice || 0,
+        ...saleInputFromScan(result),
       }),
     [tag, was, result],
   );
@@ -56,7 +53,7 @@ export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: 
   const tagValue = toNumber(tag);
   // Remember the tag price once the shopper stops typing.
   useEffect(() => {
-    if (!outcome || !(tagValue > 0)) return;
+    if (!outcome || outcome.verdict === 'UNKNOWN' || !(tagValue > 0)) return;
     const id = setTimeout(() => {
       setEntries((prev) => {
         const next = recordEntry(prev, { name: result.productName, tag: tagValue, typical, t: Date.now() });
@@ -92,12 +89,12 @@ export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: 
   return (
     <div className="ss-card rounded-3xl p-5 space-y-3">
       <div>
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Is this sale real?</h3>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">Type the price on the tag to compare it with SwiftScan's estimate.</p>
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Is it a good deal?</h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">Type the price you see and we'll tell you.</p>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-          Price on the tag
+          Your price
           <input
             inputMode="decimal"
             value={tag}
@@ -120,7 +117,7 @@ export function SaleCheckCard({ result, onWatchPrice, prefill, onPrefillUsed }: 
       {outcome ? (
         <div className={`rounded-2xl border p-3 text-xs leading-snug ${TONE[outcome.verdict]}`} role="status">
           <div className="flex items-center gap-2 font-extrabold text-sm">
-            {good ? <BadgeCheck size={16} /> : <TriangleAlert size={16} />}
+            {good ? <BadgeCheck size={16} /> : outcome.verdict === 'UNKNOWN' ? <CircleHelp size={16} /> : <TriangleAlert size={16} />}
             <span>{outcome.headline}</span>
           </div>
           <p className="mt-1">{outcome.detail}</p>

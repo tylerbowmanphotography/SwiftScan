@@ -192,6 +192,13 @@ export default function ResultScreen() {
         {r.pricesAreEstimates !== false ? (
           <Text style={styles.disclaimer}>Prices are AI estimates, not live quotes. Check the store before you buy.</Text>
         ) : null}
+        <SaleCheck
+          key={`${item.id}:${saleTag}:${saleWas}`}
+          r={r}
+          initialTag={saleTag}
+          initialWas={saleWas}
+          onWatch={config?.accounts?.enabled && ((r.greatDealPrice ?? 0) > 0 || (r.goodPrice ?? 0) > 0) ? watchDeal : undefined}
+        />
         <View key={r.productName}>
         <FlipCalculator
           productName={r.productName}
@@ -256,13 +263,6 @@ export default function ResultScreen() {
           </Card>
         ) : null}
 
-        <SaleCheck
-          key={`${item.id}:${saleTag}:${saleWas}`}
-          r={r}
-          initialTag={saleTag}
-          initialWas={saleWas}
-          onWatch={config?.accounts?.enabled && ((r.greatDealPrice ?? 0) > 0 || (r.goodPrice ?? 0) > 0) ? watchDeal : undefined}
-        />
         <BuyTiming r={r} />
         <GiftList r={r} />
         <SecondaryButton

@@ -740,6 +740,7 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
         ) : null}
       </div>
 
+      <SaleCheckCard result={result} onWatchPrice={onWatchPrice} prefill={salePrefill} onPrefillUsed={onSalePrefillUsed} />
       <SavingsCard result={result} isPro={isPro} onUpgrade={onUpgrade} />
       <PriceMatchCard result={result} />
       <DealMeterCard result={result} />
@@ -754,7 +755,6 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
       />
       </div>
 
-      <SaleCheckCard result={result} onWatchPrice={onWatchPrice} prefill={salePrefill} onPrefillUsed={onSalePrefillUsed} />
       <BuyTimingCard result={result} />
       <GiftListCard result={result} />
       <PurchaseCard result={result} />

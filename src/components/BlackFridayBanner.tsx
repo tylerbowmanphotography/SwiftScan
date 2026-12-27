@@ -33,7 +33,7 @@ export function BlackFridayBanner({ onSearch, onScan }: { onSearch: () => void; 
         <div className="space-y-2">
           <h2 className="text-base font-extrabold">Black Friday? Check the deal before you buy.</h2>
           <p className="text-sm text-slate-700 dark:text-slate-300 leading-snug">
-            Scan an item or search its name, then type the tag price under "Is this sale real?". SwiftScan compares the sale, and the crossed-out "was" price, with its own estimate. Tap "Watch" to get an email if the price drops by Cyber Monday ({cyberMondayLabel(year())}).
+            Scan an item or search its name, then type the tag price under "Is it a good deal?". SwiftScan compares the sale, and the crossed-out "was" price, with its own estimate. Tap "Watch" to get an email if the price drops by Cyber Monday ({cyberMondayLabel(year())}).
           </p>
           {isPromoActive() ? (
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-snug">
