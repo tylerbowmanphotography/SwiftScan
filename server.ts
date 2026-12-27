@@ -1057,7 +1057,8 @@ app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
           shared,
           normalizedCode || (linkCode?.ok ? linkCode.code : undefined) || normalized.identification?.upc,
         );
-        return res.json({ success: true, found: true, data, ...(history ? { history } : {}) });
+        const pending = hasPhoto && !correctionHint && req.body?.priceLookup === true && searchGrounding();
+        return res.json({ success: true, found: true, data: pending ? { ...data, pricesPending: true } : data, ...(history ? { history } : {}) });
       } catch (jsonErr) {
         console.warn("JSON parse error:", jsonErr);
         aiError = aiError || "The AI returned a response that could not be read.";

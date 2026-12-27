@@ -75,6 +75,22 @@ test("merge: similar items never set this item's price; nothing found is recorde
   assert.equal(needsPriceSearch(none), false);
 });
 
+test("photo guesses are replaced by real prices, and kept only when none is found", () => {
+  const guess = { ...base, msrp: 398, goodPrice: 198, greatDealPrice: 149, pricesPending: true, historicalPriceRange: { lowestEver: 1 }, priceComparison: [{ retailer: "Macy's", price: 300, inStock: true }, { retailer: "Amazon", inStock: true }] };
+  assert.equal(needsPriceSearch(guess), true);
+  assert.equal(needsPriceSearch({ ...guess, pricesPending: undefined }), false);
+  const real = mergeFoundPrices(guess, { prices: [row("resale", 250), row("resale", 350)] });
+  assert.deepEqual([real.msrp, real.goodPrice, real.greatDealPrice, real.historicalPriceRange], [300, 250, undefined, undefined]);
+  assert.deepEqual(real.priceComparison.map((p) => p.retailer), ["S", "S", "Amazon"]);
+  assert.equal(needsPriceSearch(real), false);
+  assert.equal(mergeFoundPrices(guess, { prices: [row("resale", 250)] }).goodPrice, undefined);
+  const none = mergeFoundPrices(guess, { prices: [] });
+  assert.deepEqual([none.msrp, none.goodPrice, needsPriceSearch(none)], [398, 198, false]);
+  const similar = mergeFoundPrices(guess, { prices: [row("similar", 50, "Other")] });
+  assert.equal(similar.msrp, 398);
+  assert.match(similar.priceAdvice, /AI estimate/);
+});
+
 test("no price means no Good deal", () => {
   const id = { method: "photo" as const, verified: false };
   assert.equal(normalizeProductScanResult({ productName: "Bag", priceRating: "GOOD_DEAL" }, "", id).priceRating, undefined);

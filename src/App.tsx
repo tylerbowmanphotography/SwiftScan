@@ -85,7 +85,7 @@ import {
   captureReferral, applyReferral, openBillingPortal,
   USAGE_EVENT, LIMIT_EVENT, AppConfig, Usage, AccountUser,
 } from './utils/api';
-import { hasItemPrice, mergeFoundPrices } from './utils/findPrices';
+import { mergeFoundPrices, needsPriceSearch } from './utils/findPrices';
 import { parseReceipts, RECEIPT_STORAGE_KEY, SAVE_RECEIPT_EVENT, type ReceiptSeed } from './utils/receipts';
 
 // Survives a strict-mode remount so ?barcode= / ?q= / ?scan=1 only fires once per page load.
@@ -1160,7 +1160,7 @@ export default function App() {
               // The scan may have changed while we searched, so match on the product.
               const name = currentScanResult.productName;
               setCurrentScanResult((cur) => (cur && cur.productName === name ? mergeFoundPrices(cur, found) : cur));
-              setSavedItems((prev) => prev.map((s) => (s.scanResult.productName === name && !hasItemPrice(s.scanResult) ? { ...s, scanResult: mergeFoundPrices(s.scanResult, found) } : s)));
+              setSavedItems((prev) => prev.map((s) => (s.scanResult.productName === name && (needsPriceSearch(s.scanResult) || s.scanResult.priceSearch === 'none') ? { ...s, scanResult: mergeFoundPrices(s.scanResult, found) } : s)));
             }}
             onSaveToHistory={handleSaveCurrentScan}
             isSaved={isCurrentSaved}

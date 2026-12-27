@@ -661,6 +661,23 @@ export const ProductResultView: React.FC<ProductResultViewProps> = ({
           </div>
         )}
 
+        {priceCards.length > 0 && (priceSearch !== 'idle' || result.priceSearch === 'none') && (
+          <p className="text-center text-xs font-semibold text-slate-500 dark:text-slate-400" role="status">
+            {priceSearch === 'busy' ? (
+              <span className="inline-flex items-center gap-2">
+                <Loader2 size={14} className="animate-spin" /> These are AI estimates. Looking for real prices…
+              </span>
+            ) : (
+              <>
+                {priceSearch === 'failed' ? "We couldn't search for real prices just now." : 'No real price found online, so these are AI estimates.'}{' '}
+                <button type="button" onClick={lookForPrices} className="text-pink-600 underline dark:text-pink-400">
+                  Look again
+                </button>
+              </>
+            )}
+          </p>
+        )}
+
         {unitPrice && (
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 text-center -mt-2">
             Unit price: {unitPrice}

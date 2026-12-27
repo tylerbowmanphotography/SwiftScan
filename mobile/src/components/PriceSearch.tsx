@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import * as api from '../lib/api';
-import { mergeFoundPrices, needsPriceSearch } from '../lib/findPrices';
+import { hasItemPrice, mergeFoundPrices, needsPriceSearch } from '../lib/findPrices';
 import { useApp } from '../lib/store';
 import { useTheme } from '../lib/themeContext';
 import type { ProductScanResult } from '../lib/types';
@@ -45,7 +45,7 @@ export function PriceSearch({ id, r }: { id: string; r: ProductScanResult }) {
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }} accessibilityLiveRegion="polite">
         <ActivityIndicator color={colors.pink400} />
-        <Text style={{ color: colors.textMuted, fontSize: 14, flexShrink: 1 }}>Checking stores, resale sites and similar items…</Text>
+        <Text style={{ color: colors.textMuted, fontSize: 14, flexShrink: 1 }}>{hasItemPrice(r) ? 'These are AI estimates. Looking for real prices…' : 'Checking stores, resale sites and similar items…'}</Text>
       </View>
     );
   }
@@ -53,7 +53,9 @@ export function PriceSearch({ id, r }: { id: string; r: ProductScanResult }) {
     return (
       <View style={{ gap: 10 }}>
         <Text style={{ color: colors.textMuted, fontSize: 14, textAlign: 'center' }}>
-          {state === 'failed' ? "We couldn't search for prices just now." : 'We checked stores, resale sites and similar items and found no price.'}
+          {state === 'failed' ? "We couldn't search for prices just now." : hasItemPrice(r)
+              ? 'No real price found online, so these are AI estimates.'
+              : 'We checked stores, resale sites and similar items and found no price.'}
         </Text>
         <SecondaryButton title="Look again" onPress={() => void look()} icon={<Ionicons name="search" size={17} color={colors.pink400} />} />
       </View>
