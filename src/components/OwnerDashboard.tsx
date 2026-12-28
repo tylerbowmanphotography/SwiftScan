@@ -210,7 +210,7 @@ export function OwnerDashboard({ onClose }: { onClose: () => void }) {
                   <tbody>
                     {d.days.map((r) => (
                       <tr key={r.day} className="border-t border-slate-200 dark:border-white/10">
-                        <td className="px-2 py-1 text-left">{r.day.slice(5)}</td>
+                        <td className="whitespace-nowrap px-2 py-1 text-left">{r.day.slice(5)}</td>
                         {[r.iphone, r.web, r.scans, r.failed, r.signups, r.sales].map((v, i) => (
                           <td key={i} className="px-2 py-1">{v}</td>
                         ))}
