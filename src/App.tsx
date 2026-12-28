@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import {
   Camera,
   Search,
@@ -88,6 +88,9 @@ import {
 import { mergeFoundPrices, needsPriceSearch } from './utils/findPrices';
 import { parseReceipts, RECEIPT_STORAGE_KEY, SAVE_RECEIPT_EVENT, type ReceiptSeed } from './utils/receipts';
 
+// Only the owner ever loads this.
+const OwnerDashboard = lazy(() => import('./components/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard })));
+
 // Survives a strict-mode remount so ?barcode= / ?q= / ?scan=1 only fires once per page load.
 let consumedPriceLaunch = '';
 
@@ -105,6 +108,8 @@ export default function App() {
   const [errorMessage, setRawError] = useState<string | null>(null);
   const setErrorMessage = (message: string | null) => setRawError(message == null || message === '' ? null : toPublicError(message));
   const errorRef = useRef<HTMLDivElement>(null);
+  // Links in the owner's emails open the dashboard directly.
+  const [ownerOpen, setOwnerOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('owner') === '1');
 
   const [currentScanResult, setCurrentScanResult] = useState<ProductScanResult | null>(null);
   const [unidentified, setUnidentified] = useState<UnidentifiedBarcode | null>(null);
@@ -1403,7 +1408,16 @@ export default function App() {
         reason={accountModal?.reason}
         onClose={() => setAccountModal(null)}
         onAuthChanged={handleAuthChanged}
+        onOpenOwner={() => {
+          setAccountModal(null);
+          setOwnerOpen(true);
+        }}
       />
+      {ownerOpen && user?.isAdmin ? (
+        <Suspense fallback={null}>
+          <OwnerDashboard onClose={() => setOwnerOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {/* Camera Scanner Modal */}
       <CameraScannerModal

@@ -8,6 +8,7 @@ import crypto from "crypto";
 import type { Express, Request, Response } from "express";
 import { getStore, type Store } from "./db";
 import { actAs, readSessionEmail } from "./auth";
+import { count, switches } from "./admin";
 import { absorbLinked } from "./linked";
 import { isAdminEmail } from "./stats";
 import { appOrigin, clientIp, hashShort } from "./util";
@@ -180,6 +181,10 @@ export function registerAssistantRoutes(app: Express, lookUpPrices: (name: strin
     const s = getStore();
     const key = /^Bearer\s+(ssk_[\w-]{20,100})$/i.exec(String(req.headers.authorization || ""))?.[1];
     const who = s && key ? await s.get<KeyOwner>(keyRow(hashKey(key))) : null;
+    if (who && !switches().assistant) {
+      res.status(503).json({ success: false, error: "The owner has paused this connection." });
+      return null;
+    }
     if (!who || !isAdminEmail(who.email)) {
       if (s && (await s.incr(`rl:apikey:${hashShort(clientIp(req))}`, 3600)) > 60) res.status(429).json({ success: false, error: "Too many attempts. Try again later." });
       else res.status(401).json({ success: false, error: "Missing or invalid key." });
@@ -265,6 +270,7 @@ export function registerAssistantRoutes(app: Express, lookUpPrices: (name: strin
         }
         return checkAnswer(r, price, id);
       };
+      await count("assistant");
       actAs(req, email);
       req.body = image ? { imageBase64: image, mimeType, priceLookup: true } : barcode ? { barcode } : { textQuery };
       req.url = "/api/scan";

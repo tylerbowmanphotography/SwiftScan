@@ -5,6 +5,7 @@
  */
 import type { Express } from "express";
 import { getStore } from "./db";
+import { count } from "./admin";
 import { aliasesOf } from "./linked";
 import { endSession, readSessionEmail } from "./auth";
 import { endProForDeletedAccount } from "./monetization";
@@ -28,6 +29,7 @@ async function deleteOne(email: string): Promise<void> {
   await deleteDeadlineReminders(email);
   await deleteAssistantData(email);
   await s.del(`items:${email}`);
+  await s.srem("users:index", email);
   await s.del(`user:${email}`);
 }
 
@@ -40,6 +42,7 @@ export function registerAccountRoutes(app: Express) {
     }
     try {
       await deleteAccountData(email);
+      await count("deletes");
       endSession(req, res);
       return res.json({ success: true });
     } catch (err: any) {

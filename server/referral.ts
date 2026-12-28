@@ -67,6 +67,12 @@ async function addBonus(store: Store, email: string, n: number) {
   await store.set(key, cur + add);
 }
 
+/** Bonus scans handed out by the owner. */
+export async function addBonusScans(email: string, n: number): Promise<void> {
+  const store = getStore();
+  if (store) await addBonus(store, email, n);
+}
+
 export async function readBonusAllowance(email: string | null, day = today()): Promise<{ balance: number; spentToday: number }> {
   const store = getStore();
   if (!store || !email) return { balance: 0, spentToday: 0 };

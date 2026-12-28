@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
-import { registerMonetizationRoutes, scanQuota } from "./server/monetization";
+import { grantProDays, planInfo, registerMonetizationRoutes, removeGrantedPro, scanQuota } from "./server/monetization";
 import { ADS_TXT_BODY, APP_ADS_TXT_BODY } from "./server/adsTxt";
 import { registerAuthRoutes } from "./server/auth";
 import { registerReferralRoutes } from "./server/referral";
@@ -27,6 +27,8 @@ import {
 import { buildRatingFormatPrompt, buildRatingPrompt, buildRatingSearchPrompt, cleanEmbeddedRating, cleanRating, ratingCacheKey, type ProductRating } from "./server/ratings";
 import { registerPricePageRoutes, sharePayload } from "./server/pricePages";
 import { normalizeProductScanResult } from "./server/normalizeScan";
+import { registerAdminRoutes, trackPrices, trackScan, webSearchAllowed, withSwitches } from "./server/admin";
+import { addBonusScans, readBonusAllowance } from "./server/referral";
 import { registerAssistantRoutes } from "./server/assistant";
 import { withBackup } from "./server/hedge";
 import { buildPriceFormatPrompt, buildPriceSearchPrompt, cleanFoundPrices, findEbayPrices, findPrices, priceCacheKey, type SearchStage } from "./server/priceFinder";
@@ -115,7 +117,7 @@ const AI_BUDGET_MS = 50_000;
 // Google Search grounding isn't available on the free Gemini API tier, and each failed grounded
 // attempt still uses up free requests. Only turn it on (GEMINI_SEARCH=1) once the key has billing.
 function searchGrounding(): boolean {
-  return process.env.GEMINI_SEARCH === "1";
+  return process.env.GEMINI_SEARCH === "1" && webSearchAllowed();
 }
 const AI_PER_MODEL_MS = 25_000;
 // A photo scan that is still waiting after this long also asks the fast model.
@@ -310,9 +312,18 @@ function getGeminiClient() {
 }
 
 // Accounts + monetization: /api/auth/*, /api/config, /api/checkout*, /api/billing-portal, /api/stripe-webhook
+app.use(["/api/config", "/api/scan", "/api/prices", "/api/coupons", "/api/deals", "/api/rating", "/api/ads", "/api/v1", "/api/cron"], withSwitches);
 registerAuthRoutes(app);
 registerReferralRoutes(app);
 registerAccountRoutes(app);
+registerAdminRoutes(app, {
+  plan: planInfo,
+  grantPro: grantProDays,
+  removeGrant: removeGrantedPro,
+  addBonus: addBonusScans,
+  bonus: async (email) => (await readBonusAllowance(email)).balance,
+  lastAiError: () => lastGeminiError,
+});
 registerAssistantRoutes(app, (name, brand, deadline) => lookUpPrices(name, brand, deadline));
 registerMonetizationRoutes(app);
 
@@ -802,7 +813,7 @@ Rules: prices are USD numbers and are estimates. If you do not know a real price
 }
 
 // Main Product Scan API endpoint
-app.post(["/api/scan", "/api/scan/"], scanQuota, async (req, res) => {
+app.post(["/api/scan", "/api/scan/"], trackScan, scanQuota, async (req, res) => {
   const startedAt = Date.now();
   const { imageBase64, mimeType = "image/jpeg", textQuery, barcode, correctionHint, linkBarcode } = req.body || {};
   // Barcode the user scanned before this photo/search (it wasn't in any database).
@@ -1261,6 +1272,7 @@ async function lookUpPrices(productName: string, rawBrand: string, deadline: num
   };
   const { prices, complete } = await findPrices(search, () => findEbayPrices(productName));
   console.log(`Prices for "${productName.slice(0, 80)}": ${prices.map((p) => p.kind).join(",") || "none"}`);
+  await trackPrices(prices.map((p) => p.kind), complete);
   // "Nothing found" is remembered briefly, so a new listing shows up the same day.
   if (db && complete) await db.set(key, { prices }, { ex: prices.length ? 12 * 3600 : 2 * 3600 }).catch(() => {});
   return { prices, complete };

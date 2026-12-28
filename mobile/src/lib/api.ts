@@ -29,12 +29,6 @@ export interface AccountUser {
   isAdmin?: boolean;
 }
 
-export interface DayStats {
-  day: string;
-  web: { visitors: number; scanners: number; scans: number };
-  ios: { visitors: number; scanners: number; scans: number };
-  purchases: { apple: number; stripe: number };
-}
 
 export interface AppConfig {
   affiliate: AffiliateConfig;
@@ -355,10 +349,6 @@ export async function removePriceAlert(productName: string) {
   await post('/api/alerts/remove', { productName });
 }
 
-export async function fetchUsageStats(days = 30): Promise<DayStats[] | null> {
-  const r = await request(`/api/admin/stats?days=${days}`);
-  return r.ok && Array.isArray(r.data?.days) ? (r.data.days as DayStats[]) : null;
-}
 
 export async function deleteAccount() {
   const r = await post('/api/account/delete', { confirm: true });
@@ -442,4 +432,70 @@ export async function createAssistantKey(name: string): Promise<{ key?: string; 
 
 export async function revokeAssistantKey(id: string): Promise<boolean> {
   return (await post('/api/keys/revoke', { id })).ok;
+}
+
+export interface OwnerUser {
+  email: string;
+  joined: number;
+  plan: 'free' | 'apple' | 'stripe' | 'owner' | 'pass';
+  until: number | null;
+  savedScans?: number;
+  alerts?: number;
+  bonusScans?: number;
+}
+
+export interface OwnerSwitches {
+  ads: boolean;
+  webSearch: boolean;
+  assistant: boolean;
+  dailyEmail: boolean;
+  problemEmail: boolean;
+  eventEmail: boolean;
+  dailyLimitUsd: number;
+}
+
+export interface OwnerOverview {
+  tiles: { label: string; value: string; note?: string }[];
+  split: { label: string; value: number }[];
+  prices: { label: string; value: number }[];
+  days: { day: string; iphone: number; web: number; scans: number; signups: number; sales: number; failed: number; cost: number }[];
+  health: { name: string; ok: boolean; detail: string }[];
+  recent: { t: number; name: string; how: string; from: string; ms: number; result: string; error?: string }[];
+  users: OwnerUser[];
+  switches: OwnerSwitches;
+  overLimit: boolean;
+  log: { t: number; what: string }[];
+}
+
+export const PLAN_NAMES: Record<OwnerUser['plan'], string> = { free: 'Free', apple: 'Pro (App Store)', stripe: 'Pro (website)', owner: 'Owner', pass: 'Pro pass' };
+
+export const OWNER_SWITCHES: { key: Exclude<keyof OwnerSwitches, 'dailyLimitUsd'>; label: string; hint: string }[] = [
+  { key: 'webSearch', label: 'Real price search', hint: 'Off saves money but shows AI estimates only.' },
+  { key: 'ads', label: 'Ads for extra scans', hint: 'The optional ad in the free iPhone app.' },
+  { key: 'assistant', label: 'Muse connection', hint: 'Off blocks her without removing the key.' },
+  { key: 'dailyEmail', label: 'Morning summary email', hint: "Yesterday's numbers, sent to you." },
+  { key: 'problemEmail', label: 'Problem alert email', hint: 'When 5 scans fail in an hour. At most one every 6 hours.' },
+  { key: 'eventEmail', label: 'New account and sale emails', hint: 'One email each time, up to 20 a day.' },
+];
+
+type OwnerResult<K extends string, V> = { [k in K]?: V } & { error?: string };
+
+export async function fetchOwnerOverview(days: number): Promise<OwnerOverview | null> {
+  const r = await request(`/api/admin/overview?days=${days}`);
+  return r.ok && Array.isArray(r.data?.tiles) ? (r.data as OwnerOverview) : null;
+}
+
+export async function findOwnerUser(email: string): Promise<OwnerResult<'user', OwnerUser>> {
+  const r = await request(`/api/admin/user?email=${encodeURIComponent(email)}`);
+  return r.ok ? { user: r.data.user } : { error: r.data?.error || 'Could not look that up.' };
+}
+
+export async function changeOwnerUser(email: string, action: 'grantPro' | 'removeGrant' | 'addScans', amount?: number): Promise<OwnerResult<'user', OwnerUser>> {
+  const r = await post('/api/admin/user', { email, action, amount });
+  return r.ok ? { user: r.data.user } : { error: r.data?.error || 'That did not work.' };
+}
+
+export async function saveOwnerSwitches(patch: Partial<OwnerSwitches>): Promise<OwnerResult<'switches', OwnerSwitches>> {
+  const r = await post('/api/admin/switches', patch);
+  return r.ok ? { switches: r.data.switches } : { error: r.data?.error || 'Could not save that.' };
 }

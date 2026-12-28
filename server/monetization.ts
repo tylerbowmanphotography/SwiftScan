@@ -12,6 +12,7 @@ import { getStore, type Store } from "./db";
 import { isAuthEnabled, readSessionEmail, upsertUser, getUser } from "./auth";
 import { clean, hmac, safeEqual, readCookie, setCookie, clientIp, hashShort, appOrigin, today, normalizeEmail } from "./util";
 import { appleProProductIds, appleTxStatus, getAppleVerifier } from "./apple";
+import { tellOwner } from "./admin";
 import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat } from "./stats";
 import { countsAsBillableScan } from "./scanCount";
 import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
@@ -308,6 +309,8 @@ export interface WeekendPassRecord {
   expiresAt: number;
   customerId?: string;
   sessionId?: string;
+  /** Given by the owner rather than bought. */
+  granted?: boolean;
   updatedAt: number;
 }
 
@@ -334,13 +337,38 @@ export async function grantWeekendPass(
   const prev = await readWeekendPass(email);
   if (opts.sessionId && prev?.sessionId === opts.sessionId) return prev;
   const next: WeekendPassRecord = {
-    expiresAt: now + WEEKEND_PASS_MS,
+    // Never shorten longer time the owner gave.
+    expiresAt: Math.max(now + WEEKEND_PASS_MS, prev?.expiresAt || 0),
     customerId: opts.customerId || prev?.customerId,
     sessionId: opts.sessionId,
     updatedAt: now,
   };
-  await s.set(`weekend:${email}`, next, { ex: Math.ceil(WEEKEND_PASS_MS / 1000) + 86400 });
+  await s.set(`weekend:${email}`, next, { ex: Math.ceil((next.expiresAt - now) / 1000) + 86400 });
   return next;
+}
+
+/** Free Pro from the owner. Uses the pass record, so it runs out by itself and never touches billing. */
+export async function grantProDays(email: string, days: number): Promise<void> {
+  const s = getStore();
+  if (!s) throw new Error("No database configured");
+  const now = Date.now();
+  const prev = await readWeekendPass(email);
+  const expiresAt = Math.max(now, prev?.expiresAt || 0) + days * 86400_000;
+  await s.set(`weekend:${email}`, { ...prev, expiresAt, updatedAt: now, granted: true }, { ex: Math.ceil((expiresAt - now) / 1000) + 86400 });
+}
+
+/** Ends time the owner gave. A pass somebody paid for is left alone. */
+export async function removeGrantedPro(email: string): Promise<void> {
+  const rec = await readWeekendPass(email);
+  if (rec?.granted && !rec.sessionId) await getStore()?.del(`weekend:${email}`);
+}
+
+export async function planInfo(email: string): Promise<{ plan: "free" | "apple" | "stripe" | "owner" | "pass"; until: number | null }> {
+  if (isUnlimitedEmail(email)) return { plan: "owner", until: null };
+  const rec = await getProRecord(email);
+  if (proRecordActive(rec)) return { plan: rec?.source === "apple" ? "apple" : "stripe", until: rec?.periodEnd ?? null };
+  const pass = await readWeekendPass(email);
+  return pass && pass.expiresAt > Date.now() ? { plan: "pass", until: pass.expiresAt } : { plan: "free", until: null };
 }
 
 /** Applies one verified Stripe event to the database. Returns a short description (for logs/tests). */
@@ -358,10 +386,12 @@ export async function applyStripeEvent(event: any): Promise<string> {
       if (weekend) {
         await grantWeekendPass(email, { customerId, sessionId: typeof obj.id === "string" ? obj.id : undefined });
         recordPurchaseStat("stripe");
+      await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro on the website.");
         return `weekend pass: ${email}`;
       }
       await putProRecord(email, { status: "active", customerId, subscriptionId: idOf(obj.subscription) });
       recordPurchaseStat("stripe");
+      await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro on the website.");
       return `pro on: ${email}`;
     }
     case "customer.subscription.created":
@@ -876,6 +906,8 @@ export function registerMonetizationRoutes(app: Express) {
       if (!owner) recordPurchaseStat("apple");
       await store.set(`appleotx:${otx}`, email);
       await putProRecord(email, { status: "active", source: "apple", subscriptionId: otx, periodEnd: status.periodEnd, appleEnvironment: environment });
+      // Only a first purchase: restoring one comes through here too.
+      if (!owner) await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro in the App Store.");
       return res.json({ success: true, usage: { ...(await getUsage(req, res)), isPro: true, exhausted: false, remaining: null } });
     } catch (err: any) {
       console.warn("Apple purchase save failed:", err?.message || err);
