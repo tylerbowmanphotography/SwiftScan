@@ -28,10 +28,12 @@ export interface Switches {
   dailyEmail: boolean;
   /** Email the owner when scans keep failing. */
   problemEmail: boolean;
+  /** Email the owner about each new account and Pro sale. */
+  eventEmail: boolean;
   /** Stop paid web searches for the day past this many dollars of AI cost. 0 = no limit. */
   dailyLimitUsd: number;
 }
-const DEFAULTS: Switches = { ads: true, webSearch: true, assistant: true, dailyEmail: false, problemEmail: false, dailyLimitUsd: 0 };
+const DEFAULTS: Switches = { ads: true, webSearch: true, assistant: true, dailyEmail: true, problemEmail: true, eventEmail: true, dailyLimitUsd: 0 };
 const SWITCH_KEY = "adm:switches";
 let current: Switches = { ...DEFAULTS };
 let overLimit = false;
@@ -140,6 +142,19 @@ async function problem(message: string, origin: string) {
   const n = await s.incr(`adm:failhour:${new Date().toISOString().slice(0, 13)}`, 7200);
   if (n < 5 || !current.problemEmail || !(await s.set("adm:problem-sent", 1, { ex: 6 * 3600, nx: true }))) return;
   await emailOwner("SwiftScan: scans are failing", [`${n} scans have failed in the last hour.`, `Latest error: ${message}`, "You won't get another of these for 6 hours."], origin);
+}
+
+/** New account or Pro sale. Never breaks what caused it, and stops at 20 a day. */
+export async function tellOwner(subject: string, line: string): Promise<void> {
+  try {
+    const s = getStore();
+    if (!s) return;
+    await refreshSwitches();
+    if (!current.eventEmail || (await s.incr(`adm:events:${today()}`, 2 * 86400)) > 20) return;
+    await emailOwner(subject, [line], clean(process.env.APP_URL) || "https://www.swiftscan.store");
+  } catch (err: any) {
+    console.warn("Owner notice failed:", err?.message || err);
+  }
 }
 
 // ---- reading it back ------------------------------------------------------------------------
@@ -344,7 +359,7 @@ export function registerAdminRoutes(app: Express, deps: AdminDeps) {
     await refreshSwitches(true);
     const next: Switches = { ...current };
     const changed: string[] = [];
-    for (const k of ["ads", "webSearch", "assistant", "dailyEmail", "problemEmail"] as const) {
+    for (const k of ["ads", "webSearch", "assistant", "dailyEmail", "problemEmail", "eventEmail"] as const) {
       if (typeof req.body?.[k] === "boolean" && req.body[k] !== next[k]) {
         next[k] = req.body[k];
         changed.push(`${k} ${next[k] ? "on" : "off"}`);

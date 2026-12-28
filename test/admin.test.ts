@@ -108,6 +108,17 @@ test("buying a weekend pass never shortens longer free Pro", async () => {
   assert.ok(rec.expiresAt > Date.now() + 29 * 86400_000);
 });
 
+test("new accounts are emailed once each, and only when that is on", async () => {
+  await upsertUser(PAT);
+  await upsertUser(PAT);
+  assert.equal(mail.length, 1);
+  assert.deepEqual(mail[0].to, [OWNER]);
+  assert.match(mail[0].text, /pat@example\.com/);
+  await call("POST", "/api/admin/switches", OWNER, { eventEmail: false });
+  await upsertUser("sam@example.com");
+  assert.equal(mail.length, 1);
+});
+
 test("switches take effect: ads, web search and the spending limit", async () => {
   assert.equal((await call("GET", "/api/config")).json.adReward, true);
   await call("POST", "/api/admin/switches", OWNER, { ads: false, webSearch: false });
@@ -124,6 +135,7 @@ test("switches take effect: ads, web search and the spending limit", async () =>
 test("failing scans email the owner once, only when that is on", async () => {
   ai.setAiProvidersForTests({ gemini: async () => { throw new Error("quota"); } });
   const fail = async (n: number) => { for (let i = 0; i < n; i++) assert.equal((await call("POST", "/api/scan", undefined, { textQuery: `thing ${i}` })).status, 502); };
+  await call("POST", "/api/admin/switches", OWNER, { problemEmail: false });
   await fail(6);
   assert.equal(mail.length, 0);
   await call("POST", "/api/admin/switches", OWNER, { problemEmail: true });
@@ -133,7 +145,8 @@ test("failing scans email the owner once, only when that is on", async () => {
   assert.equal(tile((await call("GET", "/api/admin/overview", OWNER)).json, "Failed scans"), "100%");
 });
 
-test("the morning summary is off by default and sent once a day when on", async () => {
+test("the morning summary is sent once a day, and not when off", async () => {
+  await call("POST", "/api/admin/switches", OWNER, { dailyEmail: false });
   assert.equal(await admin.sendDailySummary("https://x.test"), false);
   await call("POST", "/api/admin/switches", OWNER, { dailyEmail: true });
   assert.equal(await admin.sendDailySummary("https://x.test"), true);

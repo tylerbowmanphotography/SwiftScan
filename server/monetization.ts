@@ -12,6 +12,7 @@ import { getStore, type Store } from "./db";
 import { isAuthEnabled, readSessionEmail, upsertUser, getUser } from "./auth";
 import { clean, hmac, safeEqual, readCookie, setCookie, clientIp, hashShort, appOrigin, today, normalizeEmail } from "./util";
 import { appleProProductIds, appleTxStatus, getAppleVerifier } from "./apple";
+import { tellOwner } from "./admin";
 import { isAdminEmail, readStats, recordOpen, recordPurchaseStat, recordScanStat } from "./stats";
 import { countsAsBillableScan } from "./scanCount";
 import { consumeBonusScan, creditReferralOnFirstScan, readBonusAllowance } from "./referral";
@@ -385,10 +386,12 @@ export async function applyStripeEvent(event: any): Promise<string> {
       if (weekend) {
         await grantWeekendPass(email, { customerId, sessionId: typeof obj.id === "string" ? obj.id : undefined });
         recordPurchaseStat("stripe");
+      await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro on the website.");
         return `weekend pass: ${email}`;
       }
       await putProRecord(email, { status: "active", customerId, subscriptionId: idOf(obj.subscription) });
       recordPurchaseStat("stripe");
+      await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro on the website.");
       return `pro on: ${email}`;
     }
     case "customer.subscription.created":
@@ -903,6 +906,8 @@ export function registerMonetizationRoutes(app: Express) {
       if (!owner) recordPurchaseStat("apple");
       await store.set(`appleotx:${otx}`, email);
       await putProRecord(email, { status: "active", source: "apple", subscriptionId: otx, periodEnd: status.periodEnd, appleEnvironment: environment });
+      // Only a first purchase: restoring one comes through here too.
+      if (!owner) await tellOwner("SwiftScan: new Pro sale", "Someone just bought Pro in the App Store.");
       return res.json({ success: true, usage: { ...(await getUsage(req, res)), isPro: true, exhausted: false, remaining: null } });
     } catch (err: any) {
       console.warn("Apple purchase save failed:", err?.message || err);

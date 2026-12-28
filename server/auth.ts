@@ -78,9 +78,10 @@ export async function upsertUser(email: string, patch: Partial<UserRecord> = {})
   const next: UserRecord = { ...(existing || { email, createdAt: Date.now() }), ...patch, email };
   await s.set(`user:${email}`, next);
   if (!existing) {
-    const { count, indexUser } = await import("./admin");
+    const { count, indexUser, tellOwner } = await import("./admin");
     await indexUser(s, email);
     await count("signups");
+    await tellOwner("SwiftScan: new account", `${email} just made an account.`);
   }
   return next;
 }

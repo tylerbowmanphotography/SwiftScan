@@ -450,6 +450,7 @@ export interface OwnerSwitches {
   assistant: boolean;
   dailyEmail: boolean;
   problemEmail: boolean;
+  eventEmail: boolean;
   dailyLimitUsd: number;
 }
 
@@ -474,6 +475,7 @@ export const OWNER_SWITCHES: { key: Exclude<keyof OwnerSwitches, 'dailyLimitUsd'
   { key: 'assistant', label: 'Muse connection', hint: 'Off blocks her without removing the key.' },
   { key: 'dailyEmail', label: 'Morning summary email', hint: "Yesterday's numbers, sent to you." },
   { key: 'problemEmail', label: 'Problem alert email', hint: 'When 5 scans fail in an hour. At most one every 6 hours.' },
+  { key: 'eventEmail', label: 'New account and sale emails', hint: 'One email each time, up to 20 a day.' },
 ];
 
 type OwnerResult<K extends string, V> = { [k in K]?: V } & { error?: string };
