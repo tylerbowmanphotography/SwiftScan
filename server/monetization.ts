@@ -308,6 +308,8 @@ export interface WeekendPassRecord {
   expiresAt: number;
   customerId?: string;
   sessionId?: string;
+  /** Given by the owner rather than bought. */
+  granted?: boolean;
   updatedAt: number;
 }
 
@@ -334,13 +336,38 @@ export async function grantWeekendPass(
   const prev = await readWeekendPass(email);
   if (opts.sessionId && prev?.sessionId === opts.sessionId) return prev;
   const next: WeekendPassRecord = {
-    expiresAt: now + WEEKEND_PASS_MS,
+    // Never shorten longer time the owner gave.
+    expiresAt: Math.max(now + WEEKEND_PASS_MS, prev?.expiresAt || 0),
     customerId: opts.customerId || prev?.customerId,
     sessionId: opts.sessionId,
     updatedAt: now,
   };
-  await s.set(`weekend:${email}`, next, { ex: Math.ceil(WEEKEND_PASS_MS / 1000) + 86400 });
+  await s.set(`weekend:${email}`, next, { ex: Math.ceil((next.expiresAt - now) / 1000) + 86400 });
   return next;
+}
+
+/** Free Pro from the owner. Uses the pass record, so it runs out by itself and never touches billing. */
+export async function grantProDays(email: string, days: number): Promise<void> {
+  const s = getStore();
+  if (!s) throw new Error("No database configured");
+  const now = Date.now();
+  const prev = await readWeekendPass(email);
+  const expiresAt = Math.max(now, prev?.expiresAt || 0) + days * 86400_000;
+  await s.set(`weekend:${email}`, { ...prev, expiresAt, updatedAt: now, granted: true }, { ex: Math.ceil((expiresAt - now) / 1000) + 86400 });
+}
+
+/** Ends time the owner gave. A pass somebody paid for is left alone. */
+export async function removeGrantedPro(email: string): Promise<void> {
+  const rec = await readWeekendPass(email);
+  if (rec?.granted && !rec.sessionId) await getStore()?.del(`weekend:${email}`);
+}
+
+export async function planInfo(email: string): Promise<{ plan: "free" | "apple" | "stripe" | "owner" | "pass"; until: number | null }> {
+  if (isUnlimitedEmail(email)) return { plan: "owner", until: null };
+  const rec = await getProRecord(email);
+  if (proRecordActive(rec)) return { plan: rec?.source === "apple" ? "apple" : "stripe", until: rec?.periodEnd ?? null };
+  const pass = await readWeekendPass(email);
+  return pass && pass.expiresAt > Date.now() ? { plan: "pass", until: pass.expiresAt } : { plan: "free", until: null };
 }
 
 /** Applies one verified Stripe event to the database. Returns a short description (for logs/tests). */

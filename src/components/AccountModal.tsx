@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { X, Loader2, Mail, Sparkles } from 'lucide-react';
 import { AssistantKeys } from './AssistantKeys';
-import { UsageStats } from './UsageStats';
 import { ReferralPanel } from './ReferralPanel';
 import { AccountUser, requestSignInCode, verifySignInCode, signOut, openBillingPortal, startCheckout } from '../utils/api';
 
@@ -14,9 +13,10 @@ interface Props {
   onClose: () => void;
   /** Called after a successful sign-in or sign-out so the app can reload config / sync data. */
   onAuthChanged: () => void;
+  onOpenOwner?: () => void;
 }
 
-export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthChanged }: Props) {
+export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthChanged, onOpenOwner }: Props) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -120,7 +120,11 @@ export function AccountModal({ open, user, paidEnabled, reason, onClose, onAuthC
               Sign out
             </button>
             {user.isAdmin ? <AssistantKeys /> : null}
-            {user.isAdmin ? <UsageStats /> : null}
+            {user.isAdmin && onOpenOwner ? (
+              <button type="button" onClick={onOpenOwner} className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white dark:bg-white dark:text-slate-900">
+                Owner dashboard
+              </button>
+            ) : null}
           </>
         ) : (
           <>

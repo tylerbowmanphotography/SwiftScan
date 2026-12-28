@@ -6,6 +6,7 @@
  * with a signed query. Only a callback whose ECDSA signature checks out against Google's published keys
  * grants the scans, so the app can't fake a reward.
  */
+import { count, switches } from "./admin";
 import crypto from "crypto";
 import type { Express, Request, Response } from "express";
 import { getStore, type Store } from "./db";
@@ -35,7 +36,7 @@ const CONSENT_COUNTRIES = new Set(
 );
 
 export function adRewardAllowedHere(req: Request): boolean {
-  if (clean(process.env.AD_REWARDS_DISABLED) === "1") return false;
+  if (clean(process.env.AD_REWARDS_DISABLED) === "1" || !switches().ads) return false;
   const country = clean(String(req.headers["x-vercel-ip-country"] || "")).toUpperCase();
   return !CONSENT_COUNTRIES.has(country);
 }
@@ -73,6 +74,7 @@ export async function grantReward(store: Store, token: string, transactionId: st
   await store.del(`adtok:${token}`);
   if (!(await canEarnAdReward(store, t, t.day))) return "capped";
   for (const k of grantKeys(t.day, t)) await store.incr(k, DAY_TTL_SEC);
+  await count("ads");
   return "granted";
 }
 

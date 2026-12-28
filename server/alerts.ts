@@ -6,6 +6,7 @@
  * is at or below their target. Prices are AI/search estimates, not live store prices, and the
  * email says so.
  */
+import { recordCron, sendDailySummary } from "./admin";
 import { absorbLinked } from "./linked";
 import { clearSeenExtras, withExtraItems } from "./assistant";
 import type { Express, Request, Response } from "express";
@@ -713,10 +714,13 @@ export function registerAlertRoutes(app: Express, estimate: PriceEstimator, find
       } catch (reminderErr: any) {
         console.warn("Deadline reminder error:", reminderErr?.message || reminderErr);
       }
+      await recordCron(true);
+      await sendDailySummary(appOrigin(req)).catch((e: any) => console.warn("Owner summary failed:", e?.message || e));
       console.log("Alert check:", JSON.stringify({ ...summary, reminders }));
       res.json({ success: true, ...summary, reminders });
     } catch (err: any) {
       console.warn("Alert cron error:", err?.message || err);
+      await recordCron(false);
       res.status(500).json({ success: false, error: "Alert check failed." });
     }
   });

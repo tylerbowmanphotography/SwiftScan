@@ -77,6 +77,11 @@ export async function upsertUser(email: string, patch: Partial<UserRecord> = {})
   const existing = await s.get<UserRecord>(`user:${email}`);
   const next: UserRecord = { ...(existing || { email, createdAt: Date.now() }), ...patch, email };
   await s.set(`user:${email}`, next);
+  if (!existing) {
+    const { count, indexUser } = await import("./admin");
+    await indexUser(s, email);
+    await count("signups");
+  }
   return next;
 }
 

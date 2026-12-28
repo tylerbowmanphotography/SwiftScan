@@ -19,23 +19,7 @@ export interface AccountUser {
   isAdmin?: boolean;
 }
 
-export interface DayStats {
-  day: string;
-  web: { visitors: number; scanners: number; scans: number };
-  ios: { visitors: number; scanners: number; scans: number };
-  purchases: { apple: number; stripe: number };
-}
 
-export async function fetchUsageStats(days = 30): Promise<DayStats[] | null> {
-  try {
-    const res = await fetch(`/api/admin/stats?days=${days}`, { credentials: 'same-origin' });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data.days) ? data.days : null;
-  } catch {
-    return null;
-  }
-}
 
 export interface ProPriceInfo {
   amount: number;
@@ -363,4 +347,68 @@ export async function createAssistantKey(name: string): Promise<{ key?: string; 
 
 export async function revokeAssistantKey(id: string): Promise<boolean> {
   return (await postJson('/api/keys/revoke', 'POST', { id })).ok;
+}
+
+export interface OwnerUser {
+  email: string;
+  joined: number;
+  plan: 'free' | 'apple' | 'stripe' | 'owner' | 'pass';
+  until: number | null;
+  savedScans?: number;
+  alerts?: number;
+  bonusScans?: number;
+}
+
+export interface OwnerSwitches {
+  ads: boolean;
+  webSearch: boolean;
+  assistant: boolean;
+  dailyEmail: boolean;
+  problemEmail: boolean;
+  dailyLimitUsd: number;
+}
+
+export interface OwnerOverview {
+  tiles: { label: string; value: string; note?: string }[];
+  split: { label: string; value: number }[];
+  prices: { label: string; value: number }[];
+  days: { day: string; iphone: number; web: number; scans: number; signups: number; sales: number; failed: number; cost: number }[];
+  health: { name: string; ok: boolean; detail: string }[];
+  recent: { t: number; name: string; how: string; from: string; ms: number; result: string; error?: string }[];
+  users: OwnerUser[];
+  switches: OwnerSwitches;
+  overLimit: boolean;
+  log: { t: number; what: string }[];
+}
+
+export const PLAN_NAMES: Record<OwnerUser['plan'], string> = { free: 'Free', apple: 'Pro (App Store)', stripe: 'Pro (website)', owner: 'Owner', pass: 'Pro pass' };
+
+export const OWNER_SWITCHES: { key: Exclude<keyof OwnerSwitches, 'dailyLimitUsd'>; label: string; hint: string }[] = [
+  { key: 'webSearch', label: 'Real price search', hint: 'Off saves money but shows AI estimates only.' },
+  { key: 'ads', label: 'Ads for extra scans', hint: 'The optional ad in the free iPhone app.' },
+  { key: 'assistant', label: 'Muse connection', hint: 'Off blocks her without removing the key.' },
+  { key: 'dailyEmail', label: 'Morning summary email', hint: "Yesterday's numbers, sent to you." },
+  { key: 'problemEmail', label: 'Problem alert email', hint: 'When 5 scans fail in an hour. At most one every 6 hours.' },
+];
+
+type OwnerResult<K extends string, V> = { [k in K]?: V } & { error?: string };
+
+export async function fetchOwnerOverview(days: number): Promise<OwnerOverview | null> {
+  const r = await postJson(`/api/admin/overview?days=${days}`, 'GET');
+  return r.ok && Array.isArray(r.data?.tiles) ? (r.data as OwnerOverview) : null;
+}
+
+export async function findOwnerUser(email: string): Promise<OwnerResult<'user', OwnerUser>> {
+  const r = await postJson(`/api/admin/user?email=${encodeURIComponent(email)}`, 'GET');
+  return r.ok ? { user: r.data.user } : { error: r.data?.error || 'Could not look that up.' };
+}
+
+export async function changeOwnerUser(email: string, action: 'grantPro' | 'removeGrant' | 'addScans', amount?: number): Promise<OwnerResult<'user', OwnerUser>> {
+  const r = await postJson('/api/admin/user', 'POST', { email, action, amount });
+  return r.ok ? { user: r.data.user } : { error: r.data?.error || 'That did not work.' };
+}
+
+export async function saveOwnerSwitches(patch: Partial<OwnerSwitches>): Promise<OwnerResult<'switches', OwnerSwitches>> {
+  const r = await postJson('/api/admin/switches', 'POST', patch);
+  return r.ok ? { switches: r.data.switches } : { error: r.data?.error || 'Could not save that.' };
 }
